@@ -104,7 +104,6 @@ export function ConversationHeader({
             <Button
               variant="ghost"
               size="sm"
-              aria-pressed={pinned}
               disabled={pinning}
               aria-describedby={problem ? problemId : undefined}
               onClick={() => void togglePin()}

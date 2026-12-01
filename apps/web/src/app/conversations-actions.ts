@@ -21,7 +21,7 @@ export async function updateConversation(
   });
   if (data) return { ok: true, value: data };
   if (response.status === 422) return { ok: false, message: "Keep the title to 80 characters or fewer." };
-  return { ok: false, message: detail(error) ?? UNREACHABLE };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
 }
 
 /** Delete the User's Conversation and its answers. */
@@ -33,5 +33,9 @@ export async function deleteConversation(conversationId: string): Promise<Result
     params: { path: { conversation_id: conversationId } },
   });
   if (response.ok) return { ok: true, value: null };
-  return { ok: false, message: detail(error) ?? UNREACHABLE };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
+function problem(status: number): string {
+  return status === 401 ? SIGNED_OUT : UNREACHABLE;
 }

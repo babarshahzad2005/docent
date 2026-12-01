@@ -58,12 +58,10 @@ describe("A conversation's title bar", () => {
     actions.updateConversation.mockResolvedValue({ ok: true, value: summary({ pinned: true }) });
     render(<ConversationHeader conversationId="c1" title="Chess" pinned={false} />);
 
-    const pin = screen.getByRole("button", { name: "Pin" });
-    expect(pin.getAttribute("aria-pressed")).toBe("false");
-    await userEvent.click(pin);
+    await userEvent.click(screen.getByRole("button", { name: "Pin" }));
 
     expect(actions.updateConversation).toHaveBeenCalledWith("c1", { pinned: true });
-    expect(screen.getByRole("button", { name: "Unpin" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
     expect(screen.getByText("Pinned:")).toBeTruthy();
   });
 

@@ -69,10 +69,9 @@ async function SavedConversation({ params }: { params: Promise<{ id: string }> }
   }
   const me = await getMe();
   return (
-    <div className="flex flex-1 flex-col">
-      <ConversationHeader key={id} conversationId={id} title={data.title} pinned={data.pinned} />
+    <div key={id} className="flex flex-1 flex-col">
+      <ConversationHeader conversationId={id} title={data.title} pinned={data.pinned} />
       <Conversation
-        key={id}
         conversationId={id}
         initialTurns={turns}
         scope={scope}

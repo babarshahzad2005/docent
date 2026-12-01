@@ -110,3 +110,39 @@ def test_only_the_owner(conn: Connection[DictRow]) -> None:
     with pytest.raises(ConversationNotFound):
         delete_conversation(conn, other.id, chat)
     assert titles(conn, owner) == ["Mine"]
+
+
+def test_an_answer_finishing_after_its_conversation_was_deleted_is_still_logged(
+    database_url: str, conn: Connection[DictRow], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    from docent_api.answers import Turn, _finish
+
+    user = a_user(conn)
+    chat = a_conversation(conn, user, "Leave", 5)
+    row = conn.execute(
+        "insert into app.messages (conversation_id, role, content, status)"
+        " values (%s, 'assistant', '', 'streaming') returning id",
+        (chat,),
+    ).fetchone()
+    conn.commit()
+    assert row is not None
+    turn = Turn(user.id, "Leave?", [], chat, row["id"], answer="Ten days.")
+    delete_conversation(conn, user.id, chat)  # while the answer was still streaming
+
+    pool = ConnectionPool(
+        database_url, min_size=0, max_size=1, kwargs={"row_factory": dict_row}, open=True
+    )
+    monkeypatch.setattr("docent_api.answers.get_pool", lambda: pool)
+    try:
+        _finish(turn, "complete", "answered", None, 10.0, "test")
+    finally:
+        pool.close()
+
+    log = conn.execute(
+        "select message_id, answer from app.answer_logs where question = 'Leave?'"
+    ).fetchone()
+    conn.commit()
+    assert log == {"message_id": None, "answer": "Ten days."}
