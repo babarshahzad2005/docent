@@ -78,7 +78,6 @@ def test_an_answer_cut_off_says_so() -> None:
 
 
 def test_an_answer_that_never_finished_says_so() -> None:
-    text = "
-".join(_answer(message("Up to", [], status="streaming")))
+    text = "\n".join(_answer(message("Up to", [], status="streaming")))
 
     assert "*This answer was cut off.*" in text
