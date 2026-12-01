@@ -16,12 +16,13 @@ from docent_api.retrieval import Passage
 from docent_api.settings import Settings
 
 
-def test_the_eval_set_has_50_items_with_at_least_12_unanswerable_and_some_conflicts() -> None:
+def test_the_eval_set_meets_the_prd_size() -> None:
     items = load()
     kinds = Counter(item.kind for item in items)
 
-    assert len(items) == 50
-    assert kinds["unanswerable"] >= 12 and kinds["conflict"] >= 3
+    # PRD §4: at least 100 questions, at least 25 unanswerable; #67: at least 5 conflicts.
+    assert len(items) >= 100
+    assert kinds["unanswerable"] >= 25 and kinds["conflict"] >= 5
     assert len({item.id for item in items}) == len(items)
     assert all(item.reviewed for item in items)  # every item checked by the maintainer
     for item in items:
