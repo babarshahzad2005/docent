@@ -260,6 +260,10 @@ def test_reads(database_url: str, world: World) -> None:
 
         listed = [UUID(c["id"]) for c in client.get("/conversations").json()]
         assert (world.alice_conversation in listed) == (kind == "owner"), kind
+        searched = client.get("/conversations", params={"search": "leave carries"}).json()
+        assert (world.alice_conversation in [UUID(c["id"]) for c in searched]) == (
+            kind == "owner"
+        ), kind
         alice = client.get(f"/conversations/{world.alice_conversation}")
         assert alice.status_code == (200 if kind == "owner" else 404), kind
 

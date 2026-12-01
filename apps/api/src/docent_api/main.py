@@ -929,10 +929,17 @@ async def ask(body: Question, user: User) -> StreamingResponse:
 
 @app.get("/conversations", operation_id="listConversations", tags=["answers"])
 def conversations(
-    user: User, conn: Db, limit: Annotated[int, Query(ge=1, le=100)] = 50
+    user: User,
+    conn: Db,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    search: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[ConversationSummary]:
-    """The User's Conversations, most recently active first."""
-    return [ConversationSummary.model_validate(c) for c in list_conversations(conn, user.id, limit)]
+    """The User's Conversations, pinned ones first, then most recently active first. With
+    `search`, only those whose title, questions or answers contain every word of it."""
+    return [
+        ConversationSummary.model_validate(c)
+        for c in list_conversations(conn, user.id, limit, search)
+    ]
 
 
 @app.get("/conversations/{conversation_id}", operation_id="getConversation", tags=["answers"])

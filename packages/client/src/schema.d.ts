@@ -260,7 +260,8 @@ export interface paths {
         };
         /**
          * Conversations
-         * @description The User's Conversations, most recently active first.
+         * @description The User's Conversations, pinned ones first, then most recently active first. With
+         *     `search`, only those whose title, questions or answers contain every word of it.
          */
         get: operations["listConversations"];
         put?: never;
@@ -1927,6 +1928,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                search?: string | null;
             };
             header?: never;
             path?: never;

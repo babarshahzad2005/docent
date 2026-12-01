@@ -39,3 +39,15 @@ export async function deleteConversation(conversationId: string): Promise<Result
 function problem(status: number): string {
   return status === 401 ? SIGNED_OUT : UNREACHABLE;
 }
+
+/** The User's Conversations whose title, questions or answers contain every word searched. */
+export async function searchConversations(search: string): Promise<Result<ConversationSummary[]>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, error, response } = await caller.api.GET("/conversations", {
+    headers: caller.headers,
+    params: { query: { search: search.slice(0, 200), limit: 50 } },
+  });
+  if (data) return { ok: true, value: data };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
