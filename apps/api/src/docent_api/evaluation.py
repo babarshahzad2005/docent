@@ -544,6 +544,33 @@ def regressions(baseline: dict[str, Any] | None, current: dict[str, Any]) -> lis
     return problems
 
 
+def shared_questions(
+    baseline: dict[str, Any] | None, current: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any], list[str]]:
+    """When the Eval Set itself changed, both reports measured on the questions they share,
+    and the ids of the questions only `current` asked.
+
+    Adding questions (harder ones, say) changes every metric without anything regressing, so a
+    run is judged on the questions main also asked; the new ones are reported, not compared.
+    With the same questions, or without a baseline to compare, both come back as they were.
+    """
+    if baseline is None or "results" not in baseline or "results" not in current:
+        return baseline, current, []
+    before = {r["id"]: r for r in baseline["results"]}
+    after = {r["id"]: r for r in current["results"]}
+    if before.keys() == after.keys():
+        return baseline, current, []
+    common = before.keys() & after.keys()
+    settings = get_settings()
+
+    def remeasured(report_: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]:
+        results = [Result(**by_id[id_]) for id_ in by_id if id_ in common]
+        return {**report(results, settings), "errors": report_.get("errors", [])}
+
+    new = sorted(after.keys() - before.keys())
+    return remeasured(baseline, before), remeasured(current, after), new
+
+
 def compare() -> None:
     """`docent-eval-compare BASELINE CURRENT`: exit 1 when CURRENT regresses against main."""
     parser = argparse.ArgumentParser(prog="docent-eval-compare", description=compare.__doc__)
@@ -564,6 +591,12 @@ def compare() -> None:
         raise SystemExit(1)
     if baseline is None:
         print("No report from main to compare with: only failed questions are checked.")
+    baseline, current, new = shared_questions(baseline, current)
+    if new:
+        print(
+            f"The Eval Set changed: compared on the {current['questions']} questions main also "
+            f"asked; {len(new)} new ones are measured, not compared: {', '.join(new)}"
+        )
     problems = regressions(baseline, current)
     for problem in problems:
         print(f"Regression: {problem}")

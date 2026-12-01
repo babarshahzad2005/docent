@@ -1,6 +1,7 @@
 """The Eval Set and its harness (#46): the set's shape, and how results are scored."""
 
 from collections import Counter
+from dataclasses import asdict
 from uuid import uuid4
 
 from docent_api.evaluation import (
@@ -10,6 +11,7 @@ from docent_api.evaluation import (
     markdown,
     regressions,
     report,
+    shared_questions,
     threshold_sweep,
 )
 from docent_api.retrieval import Passage
@@ -209,3 +211,34 @@ def test_a_daily_quota_wait_gives_up_at_once_instead_of_hanging() -> None:
         asyncio.run(_generate(Spent(), "prompt"))  # type: ignore[arg-type]
 
     assert Spent.calls == 1 and time.monotonic() - started < 5
+
+
+def run_of(*results: Result) -> dict[str, object]:
+    summary = report(list(results), Settings())
+    return {**summary, "results": [asdict(r) for r in results]}
+
+
+def test_new_questions_are_measured_but_not_compared() -> None:
+    old = [Result(f"q{i}", "answerable", 0.8, hit_at_5=True) for i in range(9)]
+    main = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=True))
+    # The set grows by ten harder questions, all missed: hit@5 halves, nothing regressed.
+    harder = [Result(f"new{i}", "answerable", 0.7, hit_at_5=False) for i in range(10)]
+    grown = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=True), *harder)
+    assert regressions(main, grown)  # compared as they are, it would block
+
+    before, after, new = shared_questions(main, grown)
+
+    assert new == sorted(f"new{i}" for i in range(10))
+    assert after["metrics"]["hit_at_5"]["of"] == 10
+    assert regressions(before, after) == []
+    # A question main also asked that is now missed still blocks.
+    worse = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=False), *harder)
+    assert regressions(*shared_questions(main, worse)[:2]) == ["hit_at_5 fell from 100.0% to 90.0%"]
+
+
+def test_the_same_questions_are_compared_as_they_are() -> None:
+    main = run_of(Result("q1", "answerable", 0.8, hit_at_5=True))
+    current = run_of(Result("q1", "answerable", 0.8, hit_at_5=False))
+
+    assert shared_questions(main, current) == (main, current, [])
+    assert shared_questions(None, current) == (None, current, [])

@@ -51,6 +51,8 @@ The judge was spot-checked by hand on 10 items (20%): it agreed on 13 of 13 sent
 - **On main**, the same subset runs after such a change. It becomes the baseline that pull requests are compared with, and a run with failed questions fails, so it is never used as one.
 - **Nightly** (03:17 UTC, or by hand), the full set runs, with every answerable question answered.
 
+When a pull request changes the Eval Set itself, both runs are measured on the questions they share, and the new questions are listed but not compared: adding harder questions lowers the scores without anything having regressed. Main's next run measures the whole set and becomes the baseline.
+
 A pull request is blocked when any of these happens:
 
 - a metric is more than 2 points below main's;
