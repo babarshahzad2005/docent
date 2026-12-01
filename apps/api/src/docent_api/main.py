@@ -48,6 +48,12 @@ from docent_api.collection_settings import (
     delete_collection,
     rename_collection,
 )
+from docent_api.conversations import (
+    BadTitle,
+    ConversationSummary,
+    delete_conversation,
+    update_conversation,
+)
 from docent_api.db import get_connection
 from docent_api.documents import (
     DocumentNotFound,
@@ -254,17 +260,19 @@ class PassageOut(BaseModel):
     """The Document has been Replaced since: this is the passage as it was (ADR 0004)."""
 
 
-class ConversationSummary(BaseModel):
-    id: UUID
-    title: str
-    updated_at: datetime
-
-
 class ConversationOut(BaseModel):
     id: UUID
     title: str
     created_at: datetime
+    pinned: bool
     messages: list[MessageOut]
+
+
+class ConversationChange(BaseModel):
+    """What to change; leave a field out to keep it."""
+
+    title: str | None = Field(default=None, max_length=500)
+    pinned: bool | None = None
 
 
 class IngestionRun(BaseModel):
@@ -936,6 +944,42 @@ def conversation(conversation_id: UUID, user: User, conn: Db) -> ConversationOut
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "That conversation doesn\u2019t exist."
         ) from None
+
+
+@app.patch(
+    "/conversations/{conversation_id}",
+    operation_id="updateConversation",
+    tags=["answers"],
+    responses={
+        400: {"description": "The title is empty or too long"},
+        404: {"description": "Not the User's Conversation"},
+    },
+)
+def change_conversation(
+    conversation_id: UUID, body: ConversationChange, user: User, conn: Db
+) -> ConversationSummary:
+    """Rename the User's Conversation, or pin it to the top of their list (or unpin it)."""
+    try:
+        return update_conversation(conn, user.id, conversation_id, body.title, body.pinned)
+    except BadTitle as bad:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(bad)) from None
+    except ConversationNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
+
+
+@app.delete(
+    "/conversations/{conversation_id}",
+    operation_id="deleteConversation",
+    tags=["answers"],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_conversation(conversation_id: UUID, user: User, conn: Db) -> None:
+    """Delete the User's Conversation and its answers; its Answer Log entries stay, unlinked.
+    Repeating the call is harmless, so one that is gone, or never theirs, answers 204 too."""
+    try:
+        delete_conversation(conn, user.id, conversation_id)
+    except ConversationNotFound:
+        return
 
 
 @app.get("/passages/{chunk_id}", operation_id="getPassage", tags=["answers"])

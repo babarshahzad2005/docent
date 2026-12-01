@@ -1,0 +1,37 @@
+"use server";
+
+import type { components } from "@docent/client";
+
+import { detail, type Result, SIGNED_OUT, UNREACHABLE } from "@/lib/action-result";
+import { apiAsUser } from "@/lib/api";
+
+export type ConversationSummary = components["schemas"]["ConversationSummary"];
+
+/** Rename the User's Conversation, or pin or unpin it. */
+export async function updateConversation(
+  conversationId: string,
+  change: { title?: string; pinned?: boolean },
+): Promise<Result<ConversationSummary>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, error, response } = await caller.api.PATCH("/conversations/{conversation_id}", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+    body: change,
+  });
+  if (data) return { ok: true, value: data };
+  if (response.status === 422) return { ok: false, message: "Keep the title to 80 characters or fewer." };
+  return { ok: false, message: detail(error) ?? UNREACHABLE };
+}
+
+/** Delete the User's Conversation and its answers. */
+export async function deleteConversation(conversationId: string): Promise<Result<null>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { error, response } = await caller.api.DELETE("/conversations/{conversation_id}", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+  });
+  if (response.ok) return { ok: true, value: null };
+  return { ok: false, message: detail(error) ?? UNREACHABLE };
+}

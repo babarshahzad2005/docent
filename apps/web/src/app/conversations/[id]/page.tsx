@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { Conversation, type Turn } from "@/components/conversation";
+import { ConversationHeader } from "@/components/conversation-header";
 import { apiAsUser } from "@/lib/api";
 import { getMe } from "@/lib/me";
 
@@ -68,12 +69,15 @@ async function SavedConversation({ params }: { params: Promise<{ id: string }> }
   }
   const me = await getMe();
   return (
-    <Conversation
-      key={id}
-      conversationId={id}
-      initialTurns={turns}
-      scope={scope}
-      collections={me?.collections ?? []}
-    />
+    <div className="flex flex-1 flex-col">
+      <ConversationHeader key={id} conversationId={id} title={data.title} pinned={data.pinned} />
+      <Conversation
+        key={id}
+        conversationId={id}
+        initialTurns={turns}
+        scope={scope}
+        collections={me?.collections ?? []}
+      />
+    </div>
   );
 }

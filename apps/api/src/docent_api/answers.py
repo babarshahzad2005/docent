@@ -762,11 +762,13 @@ def _title(question: str) -> str:
 def list_conversations(
     conn: Connection[DictRow], user_id: UUID, limit: int = 50
 ) -> list[dict[str, Any]]:
-    """The User's Conversations, most recently active first."""
+    """The User's Conversations: pinned ones first, then the rest; each most recently active
+    first."""
     return conn.execute(
         """
-        select id, title, updated_at from app.conversations
-        where user_id = %s order by updated_at desc limit %s
+        select id, title, updated_at, pinned_at is not null as pinned from app.conversations
+        where user_id = %s
+        order by pinned_at is not null desc, updated_at desc limit %s
         """,
         (user_id, limit),
     ).fetchall()
@@ -777,7 +779,10 @@ def load_conversation(
 ) -> dict[str, Any]:
     """A Conversation with its messages and their Citations, for its owner only."""
     conversation = conn.execute(
-        "select id, title, created_at from app.conversations where id = %s and user_id = %s",
+        """
+        select id, title, created_at, pinned_at is not null as pinned
+        from app.conversations where id = %s and user_id = %s
+        """,
         (conversation_id, user_id),
     ).fetchone()
     if conversation is None:
