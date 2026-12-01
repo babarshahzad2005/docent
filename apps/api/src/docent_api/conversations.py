@@ -101,6 +101,8 @@ def export_markdown(conn: Connection[DictRow], user_id: UUID, conversation_id: U
         lines += [f"## {_one_line(question or 'Question')}", ""]
         lines += _answer(message)
         question = None
+    if question is not None:  # asked last, with no answer saved
+        lines += [f"## {_one_line(question)}", "", "*No answer was saved.*", ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -113,7 +115,7 @@ def _answer(message: dict[str, Any]) -> list[str]:
         return f"[{shown[number]}]" if number in shown else match.group(0)
 
     lines = [_MARKER.sub(renumber, message["content"]).strip() or "(No answer.)", ""]
-    if message["status"] == "interrupted":
+    if message["status"] in ("interrupted", "streaming"):  # streaming: never finished
         lines += ["*This answer was cut off.*", ""]
     elif message["status"] == "failed":
         lines += ["*Docent couldn't answer this.*", ""]
