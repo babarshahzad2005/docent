@@ -4,10 +4,16 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
-const actions = vi.hoisted(() => ({ updateConversation: vi.fn(), deleteConversation: vi.fn() }));
+const actions = vi.hoisted(() => ({
+  updateConversation: vi.fn(),
+  deleteConversation: vi.fn(),
+  exportConversation: vi.fn(),
+}));
 vi.mock("@/app/conversations-actions", () => actions);
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const files = vi.hoisted(() => ({ download: vi.fn(), fileName: (t: string) => t.toLowerCase() }));
+vi.mock("@/lib/download", () => files);
 
 import { ConversationHeader } from "./conversation-header";
 
@@ -85,5 +91,18 @@ describe("A conversation's title bar", () => {
     await userEvent.type(screen.getByLabelText("Conversation title"), "!{Enter}");
 
     expect((await screen.findByRole("alert")).textContent).toBe("Give the conversation a title.");
+  });
+});
+
+describe("Exporting", () => {
+  it("downloads the conversation as Markdown", async () => {
+    actions.exportConversation.mockResolvedValue({ ok: true, value: "# Chess" });
+    render(<ConversationHeader conversationId="c1" title="Chess" pinned={false} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+    expect(actions.exportConversation).toHaveBeenCalledWith("c1");
+    expect(files.download).toHaveBeenCalledWith("# Chess", "chess.md", "text/markdown");
+    expect(screen.getByRole("status").textContent).toBe("Exported as a Markdown file.");
   });
 });

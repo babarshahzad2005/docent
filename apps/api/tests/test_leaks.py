@@ -59,6 +59,7 @@ COVERED = {
     ("GET", "/conversations/{conversation_id}"): "test_reads",
     ("PATCH", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
+    ("GET", "/conversations/{conversation_id}/export"): "test_reads",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -266,6 +267,8 @@ def test_reads(database_url: str, world: World) -> None:
         ), kind
         alice = client.get(f"/conversations/{world.alice_conversation}")
         assert alice.status_code == (200 if kind == "owner" else 404), kind
+        exported = client.get(f"/conversations/{world.alice_conversation}/export")
+        assert exported.status_code == (200 if kind == "owner" else 404), kind
 
         members = client.get(f"/collections/{world.team_a}/members")
         assert members.status_code == (200 if member else 404), kind

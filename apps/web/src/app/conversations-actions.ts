@@ -51,3 +51,17 @@ export async function searchConversations(search: string): Promise<Result<Conver
   if (data) return { ok: true, value: data };
   return { ok: false, message: detail(error) ?? problem(response.status) };
 }
+
+/** The User's Conversation as Markdown, to download (#118). */
+export async function exportConversation(conversationId: string): Promise<Result<string>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, response } = await caller.api.GET("/conversations/{conversation_id}/export", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+    parseAs: "text",
+  });
+  if (response.ok && typeof data === "string") return { ok: true, value: data };
+  if (response.status === 404) return { ok: false, message: "That conversation doesn’t exist." };
+  return { ok: false, message: problem(response.status) };
+}

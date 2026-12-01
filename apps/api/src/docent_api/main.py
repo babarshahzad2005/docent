@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import Connection
 from psycopg.errors import ForeignKeyViolation
@@ -52,6 +52,7 @@ from docent_api.conversations import (
     BadTitle,
     ConversationSummary,
     delete_conversation,
+    export_markdown,
     update_conversation,
 )
 from docent_api.db import get_connection
@@ -972,6 +973,30 @@ def change_conversation(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(bad)) from None
     except ConversationNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
+
+
+@app.get(
+    "/conversations/{conversation_id}/export",
+    operation_id="exportConversation",
+    tags=["answers"],
+    response_class=PlainTextResponse,
+    responses={
+        200: {"content": {"text/markdown": {}}, "description": "The Conversation as Markdown"},
+        404: {"description": "Not the User's Conversation"},
+    },
+)
+def export_conversation(conversation_id: UUID, user: User, conn: Db) -> PlainTextResponse:
+    """The User's Conversation as a Markdown file, with each answer's sources and the passages
+    they cite (#118)."""
+    try:
+        markdown = export_markdown(conn, user.id, conversation_id)
+    except ConversationNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
+    return PlainTextResponse(
+        markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="conversation.md"'},
+    )
 
 
 @app.delete(

@@ -170,3 +170,23 @@ def test_search_finds_words_in_titles_questions_and_answers(conn: Connection[Dic
     assert found("weeks chess") == []  # each word must be in the same Conversation
     assert found("100%") == []  # % and _ are taken literally
     assert found("   ") == [leave, chess]  # no words: everything
+
+
+def test_export_has_the_title_questions_and_answers(conn: Connection[DictRow]) -> None:
+    from docent_api.conversations import export_markdown
+
+    user, other = a_user(conn), a_user(conn)
+    chat = a_conversation(conn, user, "Leave", 5)
+    conn.execute(
+        "insert into app.messages (conversation_id, role, content, status, outcome)"
+        " values (%s, 'assistant', 'Ten days carry over.', 'complete', 'answered')",
+        (chat,),
+    )
+    conn.commit()
+
+    markdown = export_markdown(conn, user.id, chat)
+
+    assert markdown.startswith("# Leave\n\nExported from Docent on ")
+    assert "## Leave\n\nTen days carry over.\n" in markdown
+    with pytest.raises(ConversationNotFound):
+        export_markdown(conn, other.id, chat)
