@@ -773,18 +773,37 @@ def _title(question: str) -> str:
 
 
 def list_conversations(
-    conn: Connection[DictRow], user_id: UUID, limit: int = 50
+    conn: Connection[DictRow], user_id: UUID, limit: int = 50, search: str | None = None
 ) -> list[dict[str, Any]]:
     """The User's Conversations: pinned ones first, then the rest; each most recently active
-    first."""
+    first. With `search`, only those whose title, questions or answers contain it (#117),
+    ignoring case; every word must appear somewhere in the Conversation."""
+    words = [_like(word) for word in (search or "").split()][:10]
     return conn.execute(
         """
-        select id, title, updated_at, pinned_at is not null as pinned from app.conversations
-        where user_id = %s
-        order by pinned_at is not null desc, updated_at desc limit %s
+        select c.id, c.title, c.updated_at, c.pinned_at is not null as pinned
+        from app.conversations c
+        where c.user_id = %(user_id)s
+          and (
+            select bool_and(
+                c.title ilike word
+                or exists (
+                    select 1 from app.messages m
+                    where m.conversation_id = c.id and m.content ilike word
+                )
+            )
+            from unnest(%(words)s::text[]) as word
+          ) is not false
+        order by c.pinned_at is not null desc, c.updated_at desc limit %(limit)s
         """,
-        (user_id, limit),
+        {"user_id": user_id, "words": words, "limit": limit},
     ).fetchall()
+
+
+def _like(word: str) -> str:
+    """A word as an ILIKE pattern matching it anywhere, its own % and _ taken literally."""
+    escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def load_conversation(

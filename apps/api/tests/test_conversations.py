@@ -146,3 +146,27 @@ def test_an_answer_finishing_after_its_conversation_was_deleted_is_still_logged(
     ).fetchone()
     conn.commit()
     assert log == {"message_id": None, "answer": "Ten days."}
+
+
+def test_search_finds_words_in_titles_questions_and_answers(conn: Connection[DictRow]) -> None:
+    user, other = a_user(conn), a_user(conn)
+    chess = a_conversation(conn, user, "how to play chess", 10)
+    leave = a_conversation(conn, user, "Holiday", 5)
+    conn.execute(
+        "insert into app.messages (conversation_id, role, content, status)"
+        " values (%s, 'assistant', 'Most workers get 5.6 weeks of paid leave [1].', 'complete')",
+        (leave,),
+    )
+    a_conversation(conn, other, "Chess openings", 1)  # someone else's
+    conn.commit()
+
+    def found(search: str) -> list[UUID]:
+        rows = list_conversations(conn, user.id, search=search)
+        conn.commit()
+        return [row["id"] for row in rows]
+
+    assert found("CHESS") == [chess]  # the title, ignoring case; never someone else's
+    assert found("paid leave") == [leave]  # every word, here from an answer
+    assert found("weeks chess") == []  # each word must be in the same Conversation
+    assert found("100%") == []  # % and _ are taken literally
+    assert found("   ") == [leave, chess]  # no words: everything

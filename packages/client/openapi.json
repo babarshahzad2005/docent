@@ -2247,7 +2247,7 @@
     },
     "/conversations": {
       "get": {
-        "description": "The User's Conversations, most recently active first.",
+        "description": "The User's Conversations, pinned ones first, then most recently active first. With\n`search`, only those whose title, questions or answers contain every word of it.",
         "operationId": "listConversations",
         "parameters": [
           {
@@ -2260,6 +2260,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
             }
           }
         ],
