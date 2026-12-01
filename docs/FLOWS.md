@@ -19,7 +19,7 @@ flowchart TD
 
 Solid arrows: main path. Dotted: edge paths and the follow-up loop.
 
-Saved Conversations: the owner renames one, pins it (pinned ones head the list, then the rest, each most recently active first), or deletes it after confirming; deleting removes its questions, answers and Citations, while its Answer Log entries stay, unlinked, for their 90 days.
+Saved Conversations: the owner renames one, pins it (pinned ones head the list, then the rest, each most recently active first), or deletes it after confirming; deleting removes its questions, answers and Citations, while its Answer Log entries stay, unlinked, for their 90 days. Export downloads it as Markdown: each question and answer, then its sources with their passages quoted, numbered as in the app; a passage the owner can no longer read is left out.
 
 ## Onboard
 

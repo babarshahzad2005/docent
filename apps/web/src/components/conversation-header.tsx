@@ -4,7 +4,11 @@ import { PinIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { deleteConversation, updateConversation } from "@/app/conversations-actions";
+import {
+  deleteConversation,
+  exportConversation,
+  updateConversation,
+} from "@/app/conversations-actions";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -15,6 +19,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { download, fileName } from "@/lib/download";
 
 const CONNECTION = "Can’t reach the server. Check your connection and try again.";
 
@@ -36,6 +41,7 @@ export function ConversationHeader({
   const [pinned, setPinned] = useState(initialPinned);
   const [renaming, setRenaming] = useState(false);
   const [pinning, setPinning] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -53,6 +59,17 @@ export function ConversationHeader({
       result.value.pinned ? "Pinned to the top of your conversations." : "Unpinned.",
     );
     router.refresh();
+  };
+
+  const exportMarkdown = async () => {
+    setExporting(true);
+    setProblem(null);
+    const result = await exportConversation(conversationId).catch(() => null);
+    setExporting(false);
+    if (!result) return setProblem(CONNECTION);
+    if (!result.ok) return setProblem(result.message);
+    download(result.value, `${fileName(title)}.md`, "text/markdown");
+    setAnnouncement("Exported as a Markdown file.");
   };
 
   return (
@@ -109,6 +126,15 @@ export function ConversationHeader({
               onClick={() => void togglePin()}
             >
               {pinned ? "Unpin" : "Pin"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={exporting}
+              aria-describedby={problem ? problemId : undefined}
+              onClick={() => void exportMarkdown()}
+            >
+              {exporting ? "Exporting…" : "Export"}
             </Button>
             <DeleteConversation
               title={title}

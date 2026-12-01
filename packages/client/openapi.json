@@ -2469,6 +2469,59 @@
         ]
       }
     },
+    "/conversations/{conversation_id}/export": {
+      "get": {
+        "description": "The User's Conversation as a Markdown file, with each answer's sources and the passages\nthey cite (#118).",
+        "operationId": "exportConversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {},
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The Conversation as Markdown"
+          },
+          "404": {
+            "description": "Not the User's Conversation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Conversation",
+        "tags": [
+          "answers"
+        ]
+      }
+    },
     "/documents": {
       "get": {
         "description": "Every Document in the signed-in User's Collections, newest first.",
