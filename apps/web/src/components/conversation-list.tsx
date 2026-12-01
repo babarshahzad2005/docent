@@ -16,9 +16,9 @@ const WAIT_MS = 250; // after the last keystroke, before searching
 export function ConversationList({ recent }: { recent: ConversationSummary[] }) {
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<ConversationSummary[] | null>(null);
+  const [pending, setPending] = useState(false); // a search is on its way
   const [problem, setProblem] = useState<string | null>(null);
   const searchId = useId();
-  const statusId = useId();
   const input = useRef<HTMLInputElement>(null);
   const searching = search.trim() !== "";
 
@@ -28,6 +28,7 @@ export function ConversationList({ recent }: { recent: ConversationSummary[] }) 
     const timer = setTimeout(async () => {
       const result = await searchConversations(search).catch(() => null);
       if (stale) return;
+      setPending(false);
       if (!result || !result.ok) {
         setProblem(result ? result.message : "Couldn’t search. Check your connection.");
         setFound(null);
@@ -42,18 +43,20 @@ export function ConversationList({ recent }: { recent: ConversationSummary[] }) 
     };
   }, [search, searching]);
 
-  const shown = searching ? (found ?? []) : recent;
+  // While the next results are on their way, the last ones (or the recent list) stay shown.
+  const shown = searching ? (found ?? (problem ? [] : recent)) : recent;
   const clear = () => {
     setSearch("");
     setFound(null);
     setProblem(null);
+    setPending(false);
     input.current?.focus();
   };
   const status = !searching
     ? ""
     : problem
       ? problem
-      : found === null
+      : pending || found === null
         ? "Searching…"
         : found.length === 0
           ? `No conversations match “${search.trim()}”.`
@@ -77,24 +80,32 @@ export function ConversationList({ recent }: { recent: ConversationSummary[] }) 
           autoComplete="off"
           placeholder="Search conversations"
           value={search}
-          aria-describedby={searching ? statusId : undefined}
           onChange={(event) => {
             setSearch(event.target.value);
-            setFound(null); // until this search's results arrive
+            setPending(event.target.value.trim() !== "");
+            setProblem(null);
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape" && search) {
               event.preventDefault();
+              event.stopPropagation(); // clears the search, without closing the drawer too
               clear();
             }
           }}
           className="h-9 w-full rounded-md border border-border-strong bg-background pr-2 pl-8 text-meta text-foreground pointer-coarse:h-11"
         />
       </div>
-      <p id={statusId} role="status" className={searching && shown.length === 0 ? "px-2 text-meta text-muted-foreground" : "sr-only"}>
+      <p
+        role="status"
+        className={
+          searching && !pending && shown.length === 0
+            ? "px-2 text-meta text-muted-foreground"
+            : "sr-only"
+        }
+      >
         {status}
       </p>
-      {searching && found !== null && found.length === 0 && !problem && (
+      {searching && !pending && found !== null && found.length === 0 && !problem && (
         <div className="px-2">
           <Button variant="ghost" size="sm" className="-ml-2" onClick={clear}>
             Clear search

@@ -67,3 +67,21 @@ describe("Searching conversations", () => {
     expect(screen.getByRole("link", { name: /^Pinned:\s*Holiday$/ })).toBeTruthy();
   });
 });
+
+describe("While a search is on its way", () => {
+  it("keeps the list shown, and Escape doesn't reach the drawer", async () => {
+    actions.searchConversations.mockReturnValue(new Promise(() => {})); // never answers
+    const outside = vi.fn();
+    document.addEventListener("keydown", outside);
+    render(<ConversationList recent={RECENT} />);
+    const box = screen.getByRole("searchbox", { name: "Search conversations" });
+
+    await userEvent.type(box, "che");
+    expect(screen.getByRole("link", { name: "how to play chess" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Searching…");
+
+    await userEvent.keyboard("{Escape}");
+    expect(outside).not.toHaveBeenCalledWith(expect.objectContaining({ key: "Escape" }));
+    document.removeEventListener("keydown", outside);
+  });
+});
