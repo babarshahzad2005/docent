@@ -344,6 +344,36 @@
         "title": "ConflictVersion",
         "type": "object"
       },
+      "ConversationChange": {
+        "description": "What to change; leave a field out to keep it.",
+        "properties": {
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ConversationChange",
+        "type": "object"
+      },
       "ConversationOut": {
         "properties": {
           "created_at": {
@@ -363,6 +393,10 @@
             "title": "Messages",
             "type": "array"
           },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -372,6 +406,7 @@
           "id",
           "title",
           "created_at",
+          "pinned",
           "messages"
         ],
         "title": "ConversationOut",
@@ -383,6 +418,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
           },
           "title": {
             "title": "Title",
@@ -397,7 +436,8 @@
         "required": [
           "id",
           "title",
-          "updated_at"
+          "updated_at",
+          "pinned"
         ],
         "title": "ConversationSummary",
         "type": "object"
@@ -2261,6 +2301,46 @@
       }
     },
     "/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Delete the User's Conversation and its answers; its Answer Log entries stay, unlinked.\nRepeating the call is harmless, so one that is gone, or never theirs, answers 204 too.",
+        "operationId": "deleteConversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Conversation",
+        "tags": [
+          "answers"
+        ]
+      },
       "get": {
         "description": "A saved Conversation with its answers and their Citations.",
         "operationId": "getConversation",
@@ -2304,6 +2384,69 @@
           }
         ],
         "summary": "Conversation",
+        "tags": [
+          "answers"
+        ]
+      },
+      "patch": {
+        "description": "Rename the User's Conversation, or pin it to the top of their list (or unpin it).",
+        "operationId": "updateConversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The title is empty or too long"
+          },
+          "404": {
+            "description": "Not the User's Conversation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Conversation",
         "tags": [
           "answers"
         ]

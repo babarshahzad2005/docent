@@ -57,6 +57,8 @@ COVERED = {
     ("GET", "/passages/{chunk_id}"): "test_reads",
     ("GET", "/conversations"): "test_reads",
     ("GET", "/conversations/{conversation_id}"): "test_reads",
+    ("PATCH", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
+    ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -695,3 +697,25 @@ def test_an_api_key_asks_only_its_collection(
     assert client.post("/ask", json=question, headers=bearer).status_code == 401
     assert retrieve(conn, reader, [world.team_a], "leave carries over", None) == []
     conn.commit()
+
+
+def test_nobody_else_changes_a_conversation(
+    database_url: str, conn: Connection[DictRow], world: World
+) -> None:
+    def alices() -> object:
+        row = conn.execute(
+            "select title, pinned_at, (select count(*) from app.messages where conversation_id"
+            " = c.id) as messages from app.conversations c where id = %s",
+            (world.alice_conversation,),
+        ).fetchone()
+        conn.commit()
+        return None if row is None else tuple(row.values())
+
+    before = alices()
+    path = f"/conversations/{world.alice_conversation}"
+    for kind in ("editor", "viewer", "removed", "stranger"):
+        client = client_for(database_url, world.users[kind])
+        changed = client.patch(path, json={"title": "Mine now", "pinned": True})
+        assert changed.status_code == 404, kind
+        assert client.delete(path).status_code == 204, kind  # "already gone", for them
+    assert alices() == before

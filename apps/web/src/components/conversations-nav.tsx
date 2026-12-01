@@ -1,3 +1,4 @@
+import { PinIcon } from "lucide-react";
 import { connection } from "next/server";
 import { cache } from "react";
 
@@ -22,7 +23,7 @@ const recentConversations = cache(async () => {
   }
 });
 
-/** The User's recent Conversations, to reopen and continue. */
+/** The User's recent Conversations, pinned ones first, to reopen and continue. */
 export async function ConversationsNav() {
   const conversations = await recentConversations();
   if (conversations.length === 0) return null;
@@ -34,8 +35,16 @@ export async function ConversationsNav() {
         {conversations.map((conversation) => (
           <li key={conversation.id} className="min-w-0">
             <NavLink href={`/conversations/${conversation.id}`}>
-              <span className="block truncate" title={conversation.title}>
-                {conversation.title}
+              <span className="flex min-w-0 items-center gap-1.5">
+                {conversation.pinned && (
+                  <>
+                    <PinIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="sr-only">Pinned:</span>
+                  </>
+                )}
+                <span className="truncate" title={conversation.title}>
+                  {conversation.title}
+                </span>
               </span>
             </NavLink>
           </li>
