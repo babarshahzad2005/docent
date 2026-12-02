@@ -633,6 +633,10 @@ def _finish(
     turn.answer = normalize_citations(turn.answer)
     with get_pool().connection() as conn:
         verification = turn.verification
+        if turn.message_id is not None and not _message_still_there(conn, turn.message_id):
+            # Its Conversation was deleted while it was answered (#116): only the Answer Log
+            # entry is kept, unlinked, like those of the messages deleted with it.
+            turn.message_id = None
         if turn.message_id is not None:
             _save_message(conn, turn, status, outcome)
         conn.execute(
@@ -676,6 +680,15 @@ def _finish(
                 "api_key": turn.api_key_id,
             },
         )
+
+
+def _message_still_there(conn: Connection[DictRow], message_id: UUID) -> bool:
+    """Whether the message exists, locked until this transaction ends so it can't be deleted
+    before its answer and Citations are written (KEY SHARE: enough to hold off a delete)."""
+    row = conn.execute(
+        "select 1 from app.messages where id = %s for key share", (message_id,)
+    ).fetchone()
+    return row is not None
 
 
 def _save_message(conn: Connection[DictRow], turn: Turn, status: str, outcome: str) -> None:
@@ -760,16 +773,37 @@ def _title(question: str) -> str:
 
 
 def list_conversations(
-    conn: Connection[DictRow], user_id: UUID, limit: int = 50
+    conn: Connection[DictRow], user_id: UUID, limit: int = 50, search: str | None = None
 ) -> list[dict[str, Any]]:
-    """The User's Conversations, most recently active first."""
+    """The User's Conversations: pinned ones first, then the rest; each most recently active
+    first. With `search`, only those whose title, questions or answers contain it (#117),
+    ignoring case; every word must appear somewhere in the Conversation."""
+    words = [_like(word) for word in (search or "").split()][:10]
     return conn.execute(
         """
-        select id, title, updated_at from app.conversations
-        where user_id = %s order by updated_at desc limit %s
+        select c.id, c.title, c.updated_at, c.pinned_at is not null as pinned
+        from app.conversations c
+        where c.user_id = %(user_id)s
+          and (
+            select bool_and(
+                c.title ilike word
+                or exists (
+                    select 1 from app.messages m
+                    where m.conversation_id = c.id and m.content ilike word
+                )
+            )
+            from unnest(%(words)s::text[]) as word
+          ) is not false
+        order by c.pinned_at is not null desc, c.updated_at desc limit %(limit)s
         """,
-        (user_id, limit),
+        {"user_id": user_id, "words": words, "limit": limit},
     ).fetchall()
+
+
+def _like(word: str) -> str:
+    """A word as an ILIKE pattern matching it anywhere, its own % and _ taken literally."""
+    escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def load_conversation(
@@ -777,7 +811,10 @@ def load_conversation(
 ) -> dict[str, Any]:
     """A Conversation with its messages and their Citations, for its owner only."""
     conversation = conn.execute(
-        "select id, title, created_at from app.conversations where id = %s and user_id = %s",
+        """
+        select id, title, created_at, pinned_at is not null as pinned
+        from app.conversations where id = %s and user_id = %s
+        """,
         (conversation_id, user_id),
     ).fetchone()
     if conversation is None:

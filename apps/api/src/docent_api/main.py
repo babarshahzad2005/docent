@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import Connection
 from psycopg.errors import ForeignKeyViolation
@@ -47,6 +47,13 @@ from docent_api.collection_settings import (
     create_collection,
     delete_collection,
     rename_collection,
+)
+from docent_api.conversations import (
+    BadTitle,
+    ConversationSummary,
+    delete_conversation,
+    export_markdown,
+    update_conversation,
 )
 from docent_api.db import get_connection
 from docent_api.documents import (
@@ -254,17 +261,19 @@ class PassageOut(BaseModel):
     """The Document has been Replaced since: this is the passage as it was (ADR 0004)."""
 
 
-class ConversationSummary(BaseModel):
-    id: UUID
-    title: str
-    updated_at: datetime
-
-
 class ConversationOut(BaseModel):
     id: UUID
     title: str
     created_at: datetime
+    pinned: bool
     messages: list[MessageOut]
+
+
+class ConversationChange(BaseModel):
+    """What to change; leave a field out to keep it."""
+
+    title: str | None = Field(default=None, max_length=500)
+    pinned: bool | None = None
 
 
 class IngestionRun(BaseModel):
@@ -921,10 +930,17 @@ async def ask(body: Question, user: User) -> StreamingResponse:
 
 @app.get("/conversations", operation_id="listConversations", tags=["answers"])
 def conversations(
-    user: User, conn: Db, limit: Annotated[int, Query(ge=1, le=100)] = 50
+    user: User,
+    conn: Db,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    search: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[ConversationSummary]:
-    """The User's Conversations, most recently active first."""
-    return [ConversationSummary.model_validate(c) for c in list_conversations(conn, user.id, limit)]
+    """The User's Conversations, pinned ones first, then most recently active first. With
+    `search`, only those whose title, questions or answers contain every word of it."""
+    return [
+        ConversationSummary.model_validate(c)
+        for c in list_conversations(conn, user.id, limit, search)
+    ]
 
 
 @app.get("/conversations/{conversation_id}", operation_id="getConversation", tags=["answers"])
@@ -936,6 +952,66 @@ def conversation(conversation_id: UUID, user: User, conn: Db) -> ConversationOut
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "That conversation doesn\u2019t exist."
         ) from None
+
+
+@app.patch(
+    "/conversations/{conversation_id}",
+    operation_id="updateConversation",
+    tags=["answers"],
+    responses={
+        400: {"description": "The title is empty or too long"},
+        404: {"description": "Not the User's Conversation"},
+    },
+)
+def change_conversation(
+    conversation_id: UUID, body: ConversationChange, user: User, conn: Db
+) -> ConversationSummary:
+    """Rename the User's Conversation, or pin it to the top of their list (or unpin it)."""
+    try:
+        return update_conversation(conn, user.id, conversation_id, body.title, body.pinned)
+    except BadTitle as bad:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(bad)) from None
+    except ConversationNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
+
+
+@app.get(
+    "/conversations/{conversation_id}/export",
+    operation_id="exportConversation",
+    tags=["answers"],
+    response_class=PlainTextResponse,
+    responses={
+        200: {"content": {"text/markdown": {}}, "description": "The Conversation as Markdown"},
+        404: {"description": "Not the User's Conversation"},
+    },
+)
+def export_conversation(conversation_id: UUID, user: User, conn: Db) -> PlainTextResponse:
+    """The User's Conversation as a Markdown file, with each answer's sources and the passages
+    they cite (#118)."""
+    try:
+        markdown = export_markdown(conn, user.id, conversation_id)
+    except ConversationNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
+    return PlainTextResponse(
+        markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="conversation.md"'},
+    )
+
+
+@app.delete(
+    "/conversations/{conversation_id}",
+    operation_id="deleteConversation",
+    tags=["answers"],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_conversation(conversation_id: UUID, user: User, conn: Db) -> None:
+    """Delete the User's Conversation and its answers; its Answer Log entries stay, unlinked.
+    Repeating the call is harmless, so one that is gone, or never theirs, answers 204 too."""
+    try:
+        delete_conversation(conn, user.id, conversation_id)
+    except ConversationNotFound:
+        return
 
 
 @app.get("/passages/{chunk_id}", operation_id="getPassage", tags=["answers"])

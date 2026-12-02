@@ -57,6 +57,9 @@ COVERED = {
     ("GET", "/passages/{chunk_id}"): "test_reads",
     ("GET", "/conversations"): "test_reads",
     ("GET", "/conversations/{conversation_id}"): "test_reads",
+    ("PATCH", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
+    ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
+    ("GET", "/conversations/{conversation_id}/export"): "test_reads",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -258,8 +261,14 @@ def test_reads(database_url: str, world: World) -> None:
 
         listed = [UUID(c["id"]) for c in client.get("/conversations").json()]
         assert (world.alice_conversation in listed) == (kind == "owner"), kind
+        searched = client.get("/conversations", params={"search": "leave carries"}).json()
+        assert (world.alice_conversation in [UUID(c["id"]) for c in searched]) == (
+            kind == "owner"
+        ), kind
         alice = client.get(f"/conversations/{world.alice_conversation}")
         assert alice.status_code == (200 if kind == "owner" else 404), kind
+        exported = client.get(f"/conversations/{world.alice_conversation}/export")
+        assert exported.status_code == (200 if kind == "owner" else 404), kind
 
         members = client.get(f"/collections/{world.team_a}/members")
         assert members.status_code == (200 if member else 404), kind
@@ -695,3 +704,25 @@ def test_an_api_key_asks_only_its_collection(
     assert client.post("/ask", json=question, headers=bearer).status_code == 401
     assert retrieve(conn, reader, [world.team_a], "leave carries over", None) == []
     conn.commit()
+
+
+def test_nobody_else_changes_a_conversation(
+    database_url: str, conn: Connection[DictRow], world: World
+) -> None:
+    def alices() -> object:
+        row = conn.execute(
+            "select title, pinned_at, (select count(*) from app.messages where conversation_id"
+            " = c.id) as messages from app.conversations c where id = %s",
+            (world.alice_conversation,),
+        ).fetchone()
+        conn.commit()
+        return None if row is None else tuple(row.values())
+
+    before = alices()
+    path = f"/conversations/{world.alice_conversation}"
+    for kind in ("editor", "viewer", "removed", "stranger"):
+        client = client_for(database_url, world.users[kind])
+        changed = client.patch(path, json={"title": "Mine now", "pinned": True})
+        assert changed.status_code == 404, kind
+        assert client.delete(path).status_code == 204, kind  # "already gone", for them
+    assert alices() == before

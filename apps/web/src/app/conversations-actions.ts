@@ -1,0 +1,67 @@
+"use server";
+
+import type { components } from "@docent/client";
+
+import { detail, type Result, SIGNED_OUT, UNREACHABLE } from "@/lib/action-result";
+import { apiAsUser } from "@/lib/api";
+
+export type ConversationSummary = components["schemas"]["ConversationSummary"];
+
+/** Rename the User's Conversation, or pin or unpin it. */
+export async function updateConversation(
+  conversationId: string,
+  change: { title?: string; pinned?: boolean },
+): Promise<Result<ConversationSummary>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, error, response } = await caller.api.PATCH("/conversations/{conversation_id}", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+    body: change,
+  });
+  if (data) return { ok: true, value: data };
+  if (response.status === 422) return { ok: false, message: "Keep the title to 80 characters or fewer." };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
+/** Delete the User's Conversation and its answers. */
+export async function deleteConversation(conversationId: string): Promise<Result<null>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { error, response } = await caller.api.DELETE("/conversations/{conversation_id}", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+  });
+  if (response.ok) return { ok: true, value: null };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
+function problem(status: number): string {
+  return status === 401 ? SIGNED_OUT : UNREACHABLE;
+}
+
+/** The User's Conversations whose title, questions or answers contain every word searched. */
+export async function searchConversations(search: string): Promise<Result<ConversationSummary[]>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, error, response } = await caller.api.GET("/conversations", {
+    headers: caller.headers,
+    params: { query: { search: search.slice(0, 200), limit: 50 } },
+  });
+  if (data) return { ok: true, value: data };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
+/** The User's Conversation as Markdown, to download (#118). */
+export async function exportConversation(conversationId: string): Promise<Result<string>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, response } = await caller.api.GET("/conversations/{conversation_id}/export", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+    parseAs: "text",
+  });
+  if (response.ok && typeof data === "string") return { ok: true, value: data };
+  if (response.status === 404) return { ok: false, message: "That conversation doesn’t exist." };
+  return { ok: false, message: problem(response.status) };
+}

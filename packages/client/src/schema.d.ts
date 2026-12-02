@@ -260,7 +260,8 @@ export interface paths {
         };
         /**
          * Conversations
-         * @description The User's Conversations, most recently active first.
+         * @description The User's Conversations, pinned ones first, then most recently active first. With
+         *     `search`, only those whose title, questions or answers contain every word of it.
          */
         get: operations["listConversations"];
         put?: never;
@@ -283,6 +284,36 @@ export interface paths {
          * @description A saved Conversation with its answers and their Citations.
          */
         get: operations["getConversation"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove Conversation
+         * @description Delete the User's Conversation and its answers; its Answer Log entries stay, unlinked.
+         *     Repeating the call is harmless, so one that is gone, or never theirs, answers 204 too.
+         */
+        delete: operations["deleteConversation"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Conversation
+         * @description Rename the User's Conversation, or pin it to the top of their list (or unpin it).
+         */
+        patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/conversations/{conversation_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Conversation
+         * @description The User's Conversation as a Markdown file, with each answer's sources and the passages
+         *     they cite (#118).
+         */
+        get: operations["exportConversation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -753,6 +784,16 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * ConversationChange
+         * @description What to change; leave a field out to keep it.
+         */
+        ConversationChange: {
+            /** Pinned */
+            pinned?: boolean | null;
+            /** Title */
+            title?: string | null;
+        };
         /** ConversationOut */
         ConversationOut: {
             /**
@@ -767,6 +808,8 @@ export interface components {
             id: string;
             /** Messages */
             messages: components["schemas"]["MessageOut"][];
+            /** Pinned */
+            pinned: boolean;
             /** Title */
             title: string;
         };
@@ -777,6 +820,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Pinned */
+            pinned: boolean;
             /** Title */
             title: string;
             /**
@@ -1904,6 +1949,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                search?: string | null;
             };
             header?: never;
             path?: never;
@@ -1950,6 +1996,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConversationOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deleteConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updateConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            /** @description The title is empty or too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the User's Conversation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Conversation as Markdown */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": unknown;
+                    "text/plain": string;
+                };
+            };
+            /** @description Not the User's Conversation */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

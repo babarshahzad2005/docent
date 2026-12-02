@@ -41,7 +41,7 @@ export default function PrivacyPage() {
           <li>
             <strong>Your conversations:</strong> each question you ask and its answer, with the
             passages it cited, so you can reopen a conversation and check its sources. They are
-            kept until you ask for them to be deleted.
+            kept until you delete them, which you can do from each conversation.
           </li>
           <li>
             <strong>An answer log:</strong> for each answer, the question, which passages were
