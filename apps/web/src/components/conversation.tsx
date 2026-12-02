@@ -13,6 +13,8 @@ import {
 } from "@/components/scope-chips";
 import { CITATION_CHIP, type CitedSource, SourceMeta, SourcePane } from "@/components/source-pane";
 import { formatDate } from "@/lib/dates";
+import type { AnswerRating as AnswerRatingValue } from "@/app/conversations-actions";
+import { AnswerRating } from "@/components/answer-rating";
 import { Button } from "@/components/ui/button";
 import {
   type ConflictVersion,
@@ -45,6 +47,8 @@ export type Turn = {
   conflict?: ConflictVersion[] | null;
   /** Removed sentences fading out of the streamed text, before the checked answer replaces it. */
   fading?: string[];
+  /** The User's thumbs up or down on it, if they gave one (#119). */
+  rating?: AnswerRatingValue | null;
 };
 
 // DESIGN.md › Motion: an unsupported claim fades out over 150ms, then the line updates.
@@ -405,6 +409,14 @@ function TurnView({
           removed={turn.removed ?? []}
         />
       )}
+      {turn.messageId && !visitor && !turn.error && (turn.status === "complete" || turn.status === "declined") &&
+        turn.outcome !== "no_documents" && (
+          <AnswerRating
+            messageId={turn.messageId}
+            declined={turn.outcome === "declined"}
+            initial={turn.rating}
+          />
+        )}
       {turn.error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
           <p>{turn.error}</p>

@@ -6,6 +6,7 @@ import { axe } from "vitest-axe";
 
 const passages = vi.hoisted(() => ({ getPassage: vi.fn() }));
 vi.mock("@/app/passages-actions", () => passages);
+vi.mock("@/app/conversations-actions", () => ({ rateAnswer: vi.fn() }));
 
 import { Conversation, type Turn } from "./conversation";
 
@@ -223,6 +224,23 @@ describe("Conversation", () => {
     expect(await screen.findByText("Asked of Personal and Demo Collection")).toBeTruthy();
     expect(JSON.parse(fetch.mock.calls[1][1].body).scope).toEqual(["p", "d"]);
     expect(screen.getByText("Asked of Personal")).toBeTruthy(); // the first answer keeps its Scope
+  });
+
+  it("offers a rating on a saved answer, showing the one given", () => {
+    const saved: Turn = {
+      question: "How much carries over?",
+      answer: "Up to 10 days.",
+      sources: [],
+      cited: [],
+      status: "complete",
+      outcome: "answered",
+      messageId: "m1",
+      rating: "up",
+    };
+    render(<Conversation conversationId="c1" initialTurns={[saved]} />);
+
+    const group = screen.getByRole("group", { name: "Was this helpful?" });
+    expect(within(group).getByRole("button", { name: "Yes" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("never starts from a Scope the User can no longer ask", () => {

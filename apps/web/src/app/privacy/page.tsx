@@ -45,7 +45,8 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>An answer log:</strong> for each answer, the question, which passages were
-            found, the prompt sent to the AI model, the reply, and timings, to measure and
+            found, the prompt sent to the AI model, the reply, timings, and any rating you give it
+            (with your reason and note, if you add them), to measure and
             improve answer quality. Entries are deleted after 90 days, and are kept for those
             90 days even if you delete the conversation or your account.
           </li>

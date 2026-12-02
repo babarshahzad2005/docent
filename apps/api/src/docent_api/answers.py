@@ -836,10 +836,15 @@ def load_conversation(
         raise ConversationNotFound(conversation_id)
     messages = conn.execute(
         """
-        select id, role, content, status, outcome, scope, verified, removed, conflict,
-               created_at
-        from app.messages
-        where conversation_id = %s order by created_at, role  -- the question before its answer
+        select m.id, m.role, m.content, m.status, m.outcome, m.scope, m.verified, m.removed,
+               m.conflict, m.created_at, l.rating, l.rating_reason
+        from app.messages m
+        left join lateral (
+            select rating, rating_reason from app.answer_logs
+            where message_id = m.id order by created_at desc limit 1
+        ) l on true
+        where m.conversation_id = %s
+        order by m.created_at, m.role  -- the question before its answer
         """,
         (conversation_id,),
     ).fetchall()

@@ -797,6 +797,39 @@
             ],
             "title": "Outcome"
           },
+          "rating": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "rating_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "incorrect",
+                  "incomplete",
+                  "unsupported",
+                  "should_answer",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Reason"
+          },
           "removed": {
             "items": {
               "$ref": "#/components/schemas/RemovedClaim"
@@ -1157,6 +1190,53 @@
           "question"
         ],
         "title": "Question",
+        "type": "object"
+      },
+      "Rating": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rating": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "incorrect",
+                  "incomplete",
+                  "unsupported",
+                  "should_answer",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "Rating",
         "type": "object"
       },
       "RemovedClaim": {
@@ -3064,6 +3144,61 @@
         "summary": "Me",
         "tags": [
           "library"
+        ]
+      }
+    },
+    "/messages/{message_id}/rating": {
+      "put": {
+        "description": "Rate one of the User's answers thumbs up or down; a thumbs-down may say why (#119).\nRating again replaces the earlier rating.",
+        "operationId": "rateAnswer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not one of the User's answers, or not finished yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rate",
+        "tags": [
+          "answers"
         ]
       }
     },
