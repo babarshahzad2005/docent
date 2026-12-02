@@ -108,6 +108,10 @@ _Avoid_: Fallback, refusal, no-answer
 The record of every answer given, including Visitors' answers and answers to API Keys (logged with the key, not a User), kept for 90 days for quality review and evaluation (entries promoted to the Eval Set are kept).
 _Avoid_: Trace, history, audit log
 
+**Rating**:
+A reader's thumbs up or down on one answer, with an optional reason and note for a thumbs-down, kept on its Answer Log entry; rating again replaces it. Nothing is learned from Ratings automatically.
+_Avoid_: Feedback score, vote, review
+
 **Eval Set**:
 The single, human-reviewed list of questions about the Demo Collection, each with its expected passages or marked unanswerable, that Docent's answer quality is measured against.
 _Avoid_: Test set, benchmark, golden set

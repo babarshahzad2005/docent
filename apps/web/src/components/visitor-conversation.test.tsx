@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 const actions = vi.hoisted(() => ({ getPublicPassage: vi.fn(), getPassage: vi.fn() }));
 vi.mock("@/app/public-actions", () => ({ getPublicPassage: actions.getPublicPassage }));
 vi.mock("@/app/passages-actions", () => ({ getPassage: actions.getPassage }));
+vi.mock("@/app/conversations-actions", () => ({ rateAnswer: vi.fn() }));
 
 import { VisitorConversation } from "./visitor-conversation";
 

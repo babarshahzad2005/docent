@@ -60,6 +60,7 @@ COVERED = {
     ("PATCH", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("GET", "/conversations/{conversation_id}/export"): "test_reads",
+    ("PUT", "/messages/{message_id}/rating"): "test_nobody_else_rates_an_answer",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -111,6 +112,7 @@ class World:
     invite_a: UUID
     key_a: UUID
     alice_conversation: UUID
+    alice_answer: UUID
     removed_conversation: UUID
 
 
@@ -226,6 +228,7 @@ def world(database_url: str, conn: Connection[DictRow]) -> World:
         invite_a=invite_a,
         key_a=key_a,
         alice_conversation=UUID(str(alice[0][1]["conversation_id"])),
+        alice_answer=UUID(str(alice[0][1]["message_id"])),
         removed_conversation=UUID(str(removed[0][1]["conversation_id"])),
     )
 
@@ -726,3 +729,26 @@ def test_nobody_else_changes_a_conversation(
         assert changed.status_code == 404, kind
         assert client.delete(path).status_code == 204, kind  # "already gone", for them
     assert alices() == before
+
+
+def test_nobody_else_rates_an_answer(
+    database_url: str, conn: Connection[DictRow], world: World
+) -> None:
+    def rating() -> object:
+        row = conn.execute(
+            "select rating, rating_reason from app.answer_logs where message_id = %s",
+            (world.alice_answer,),
+        ).fetchone()
+        conn.commit()
+        return None if row is None else tuple(row.values())
+
+    path = f"/messages/{world.alice_answer}/rating"
+    for kind in ("editor", "viewer", "removed", "stranger"):
+        client = client_for(database_url, world.users[kind])
+        rated = client.put(path, json={"rating": "down", "reason": "incorrect"})
+        assert rated.status_code == 404, kind
+    assert rating() == (None, None)
+
+    owner = client_for(database_url, world.users["owner"])
+    assert owner.put(path, json={"rating": "up"}).status_code == 204
+    assert rating() == ("up", None)

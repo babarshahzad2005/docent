@@ -6,6 +6,8 @@ import { detail, type Result, SIGNED_OUT, UNREACHABLE } from "@/lib/action-resul
 import { apiAsUser } from "@/lib/api";
 
 export type ConversationSummary = components["schemas"]["ConversationSummary"];
+export type AnswerRating = components["schemas"]["Rating"]["rating"];
+export type RatingReason = NonNullable<components["schemas"]["Rating"]["reason"]>;
 
 /** Rename the User's Conversation, or pin or unpin it. */
 export async function updateConversation(
@@ -32,6 +34,29 @@ export async function deleteConversation(conversationId: string): Promise<Result
     headers: caller.headers,
     params: { path: { conversation_id: conversationId } },
   });
+  if (response.ok) return { ok: true, value: null };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
+/** Rate one of the User's answers thumbs up or down, replacing any earlier rating (#119). */
+export async function rateAnswer(
+  messageId: string,
+  rating: components["schemas"]["Rating"],
+): Promise<Result<null>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const put = () =>
+    caller.api.PUT("/messages/{message_id}/rating", {
+      headers: caller.headers,
+      params: { path: { message_id: messageId } },
+      body: rating,
+    });
+  let { error, response } = await put();
+  if (response.status === 409) {
+    // Rated the moment it finished: its Answer Log entry is a moment behind.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    ({ error, response } = await put());
+  }
   if (response.ok) return { ok: true, value: null };
   return { ok: false, message: detail(error) ?? problem(response.status) };
 }
