@@ -47,6 +47,7 @@ def embedder(settings: Settings | None = None) -> Embedder:
     return GeminiEmbedder(settings.gemini_api_key, dimensions=EMBEDDING_DIMENSIONS)
 
 
-def reranker(settings: Settings | None = None) -> Reranker:
+def reranker(settings: Settings | None = None) -> Reranker | None:
+    """None without a Voyage key: answers then keep the fused order (#113)."""
     settings = settings or get_settings()
-    return VoyageReranker(settings.voyage_api_key)
+    return VoyageReranker(settings.voyage_api_key) if settings.voyage_api_key else None

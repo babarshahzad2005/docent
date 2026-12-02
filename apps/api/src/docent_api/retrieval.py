@@ -99,6 +99,9 @@ class Passage:
     the passage was found by keywords alone or embeddings were unavailable."""
     effective_date: date | None = None
     """The date its Document's content applies from (GLOSSARY: Effective Date)."""
+    rerank_score: float | None = None
+    """How well the reranker judged it answers the question (#113); None when it wasn't
+    reranked."""
 
     @property
     def source(self) -> str:
