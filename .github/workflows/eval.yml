@@ -29,7 +29,8 @@ jobs:
   eval:
     name: Eval Set (hit@5, faithfulness, declines)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 106 questions, paced for the free tiers: about an hour for a full run, plus reranks.
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: apps/api
