@@ -107,7 +107,7 @@ def test_a_reason_needs_a_thumbs_down(conn: Connection[DictRow], reader: AuthUse
 
     _, message = answered(reader)
 
-    with pytest.raises(psycopg.errors.CheckViolation):
+    with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
         conn.execute(
             "update app.answer_logs set rating_reason = 'other' where message_id = %s", (message,)
         )
