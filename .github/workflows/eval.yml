@@ -68,13 +68,13 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
         run: |
-          if [ -n "$DATABASE_URL" ] && [ -n "$GEMINI_API_KEY" ] && [ -n "$GROQ_API_KEY" ]; then
+          if [ -n "$DATABASE_URL" ] && [ -n "$GEMINI_API_KEY" ] && [ -n "$GROQ_API_KEY" ] && [ -n "$VOYAGE_API_KEY" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.head.repo.full_name }}" != "$GITHUB_REPOSITORY" -o "${{ github.actor }}" = "dependabot[bot]" ]; then
             echo "No eval secrets for forks and Dependabot: skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::The eval secrets (EVAL_DATABASE_URL, GEMINI_API_KEY, GROQ_API_KEY) are missing."
+            echo "::error::The eval secrets (EVAL_DATABASE_URL, GEMINI_API_KEY, GROQ_API_KEY, VOYAGE_API_KEY) are missing."
             exit 1
           fi
       - uses: astral-sh/setup-uv@v7

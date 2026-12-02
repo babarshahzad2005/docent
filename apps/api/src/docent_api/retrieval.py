@@ -134,7 +134,19 @@ def retrieve(
     question_vector: Sequence[float] | None,
     limit: int = PASSAGES,
 ) -> list[Passage]:
-    """The passages most likely to answer `question`, best first.
+    """The `limit` passages most likely to answer `question`, best first, spread across
+    Documents."""
+    return spread(candidates(conn, user_id, scope, question, question_vector), limit)
+
+
+def candidates(
+    conn: Connection[DictRow],
+    user_id: Reader,
+    scope: Sequence[UUID],
+    question: str,
+    question_vector: Sequence[float] | None,
+) -> list[Passage]:
+    """Every passage either search found for `question`, in fused order, best first.
 
     Without a question vector (the embedding provider was unavailable), keyword search alone
     still finds passages. A Visitor (`user_id` None) reads only Collections public now, and
@@ -185,11 +197,10 @@ def retrieve(
         ).fetchall()
     ]
     fused = _fuse(vector_ids, keyword_ids)
-    found = _details(conn, fused, vector_ids, keyword_ids, similarity)
-    return _spread(found, limit)
+    return _details(conn, fused, vector_ids, keyword_ids, similarity)
 
 
-def _spread(passages: list[Passage], limit: int) -> list[Passage]:
+def spread(passages: list[Passage], limit: int) -> list[Passage]:
     """The `limit` passages an answer gets, best first: at most PER_DOCUMENT from one Document,
     so a disagreeing one isn't crowded out, but only giving way to other Documents' passages
     that rank near the top (within twice `limit`); otherwise the best remain. The passage

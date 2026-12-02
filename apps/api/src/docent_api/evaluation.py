@@ -53,15 +53,15 @@ from docent_api.providers.base import (
     Generator,
     Message,
     ProviderError,
+    ProviderUnavailable,
     Purpose,
     RateLimited,
     Reranker,
     TextDelta,
 )
 from docent_api.providers.registry import embedder, generator_for, reranker
-from docent_api.reranking import CANDIDATES as RERANK_CANDIDATES
-from docent_api.reranking import reordered
-from docent_api.retrieval import PASSAGES, Passage, _spread, retrieve
+from docent_api.reranking import reordered, reranked_pool
+from docent_api.retrieval import PASSAGES, Passage, candidates, spread
 from docent_api.settings import Settings, get_settings
 from docent_api.verification import _claims, split_answer, verify
 
@@ -162,12 +162,13 @@ async def evaluate(
     pace = _Pace(SECONDS_BETWEEN_ANSWERS)
     rerank_pace = _Pace(SECONDS_BETWEEN_RERANKS)
     ranker = reranker()
+    print(f"Reranking: {'on' if ranker else 'off (no VOYAGE_API_KEY)'}", file=sys.stderr)
     for item, vector in zip(items, vectors, strict=True):
-        candidates = retrieve(
-            conn, user_id, [demo_id], item.question, vector, limit=RERANK_CANDIDATES
-        )
+        retrieved = candidates(conn, user_id, [demo_id], item.question, vector)
         conn.rollback()
-        passages = await _rerank(ranker, rerank_pace, item.question, candidates)
+        passages = spread(retrieved, PASSAGES)
+        if not _weak_retrieval(item.question, passages):  # as the live path: declines first
+            passages = await _rerank(ranker, rerank_pace, item.question, retrieved)
         similarities = [p.similarity for p in passages if p.similarity is not None]
         result = Result(item.id, item.kind, max(similarities) if similarities else None)
         result.bypasses_threshold = bool(
@@ -224,23 +225,26 @@ async def _rerank(
     ranker: Reranker | None,
     pace: "_Pace",
     question: str,
-    candidates: list[Passage],
+    found: list[Passage],
     attempts: int = 3,
 ) -> list[Passage]:
     """The passages an answer reads, reranked as the live path reranks them, but waiting out
-    the free tier's per-minute limit rather than falling back to the fused order."""
-    if ranker is None or len(candidates) < 2:
-        return _spread(candidates, PASSAGES)
+    the free tier's per-minute limit, or a brief outage, rather than falling back to the
+    fused order: the run measures reranking itself."""
+    if ranker is None or len(found) < 2:
+        return spread(found, PASSAGES)
+    pool = reranked_pool(found)
     for attempt in range(attempts):
         await pace.wait()
         try:
-            ranking = await ranker.rerank(question, [p.content for p in candidates])
-            return _spread(reordered(candidates, ranking), PASSAGES)
-        except RateLimited as error:
-            wait = error.retry_after if error.retry_after is not None else 60.0
+            ranking = await ranker.rerank(question, [p.content for p in pool])
+            return spread(reordered(pool, ranking), PASSAGES)
+        except (RateLimited, ProviderUnavailable) as error:
+            given = error.retry_after if isinstance(error, RateLimited) else None
+            wait = given if given is not None else 60.0 if isinstance(error, RateLimited) else 10.0
             if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
                 raise
-            print(f"Voyage asked for a break: waiting {wait:.0f} s", file=sys.stderr)
+            print(f"Voyage couldn't rerank ({error}): waiting {wait:.0f} s", file=sys.stderr)
             await asyncio.sleep(wait + 1)
     raise AssertionError("unreachable")
 

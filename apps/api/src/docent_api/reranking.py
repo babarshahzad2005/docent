@@ -4,7 +4,7 @@ reads the best of them.
 Fusion ranks passages by where two searches put them; a reranker reads each passage against
 the question, which places the one that actually answers it nearer the top. It is an
 improvement, never a dependency: when the reranker fails, is slow, or its free quota is spent,
-the fused order stands and the answer goes on.
+the fused order stands, exactly as without a reranker, and the answer goes on.
 """
 
 import asyncio
@@ -13,12 +13,12 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from docent_api.providers.base import ProviderError, Ranking, Reranker
-from docent_api.retrieval import PASSAGES, Passage, _spread
+from docent_api.retrieval import PASSAGES, Passage, spread
 
 logger = logging.getLogger(__name__)
 
 # How many fused candidates the reranker reads. Voyage's free tier allows 10,000 tokens a
-# minute; 12 passages of about 250 tokens take about 0.8 s, 20 took about 1.5 s (measured
+# minute; 12 passages of about 250 tokens took about 0.8 s, 20 took about 1.5 s (measured
 # 2026-12-02), which would put the first word of an answer past its 1.5 s target.
 CANDIDATES = 12
 # Past this, the answer goes on in the fused order rather than wait.
@@ -28,21 +28,38 @@ SECONDS = 1.2
 async def rerank(
     reranker: Reranker | None,
     question: str,
-    candidates: Sequence[Passage],
+    found: Sequence[Passage],
     limit: int = PASSAGES,
 ) -> list[Passage]:
-    """The `limit` passages the answer model reads, best first: reranked when the reranker
-    answers in time, otherwise in the fused order. Either way, spread across Documents."""
-    if reranker is None or len(candidates) < 2:
-        return _spread(list(candidates), limit)
+    """The `limit` passages the answer model reads, best first, from everything retrieval
+    `found` (in fused order): reranked when the reranker answers in time, otherwise in the
+    fused order. Either way, spread across Documents."""
+    if reranker is None or len(found) < 2:
+        return spread(list(found), limit)
+    pool = reranked_pool(found)
     try:
         ranking = await asyncio.wait_for(
-            reranker.rerank(question, [p.content for p in candidates]), SECONDS
+            reranker.rerank(question, [p.content for p in pool]), SECONDS
         )
     except (ProviderError, TimeoutError) as error:
-        logger.warning("reranking unavailable, keeping the fused order: %s", error or "timed out")
-        return _spread(list(candidates), limit)
-    return _spread(reordered(candidates, ranking), limit)
+        reason = str(error) or "timed out"
+        logger.warning("reranking unavailable, keeping the fused order: %s", reason)
+        return spread(list(found), limit)
+    return spread(reordered(pool, ranking), limit)
+
+
+def reranked_pool(found: Sequence[Passage]) -> list[Passage]:
+    """The candidates the reranker reads: the best fused ones, and the passage closest in
+    meaning wherever it ranked, since the weak-retrieval decline depends on it."""
+    pool = list(found[:CANDIDATES])
+    closest = max(
+        (p for p in found if p.similarity is not None),
+        key=lambda p: p.similarity or 0.0,
+        default=None,
+    )
+    if closest is not None and closest not in pool:
+        pool.append(closest)
+    return pool
 
 
 def reordered(candidates: Sequence[Passage], ranking: Ranking) -> list[Passage]:

@@ -112,3 +112,16 @@ def test_the_answer_log_records_each_passages_rerank_score() -> None:
 
     assert _logged(1, reranked)["rerank_score"] == 1.0
     assert _logged(1, fused)["rerank_score"] is None
+
+
+def test_the_reranker_also_reads_the_passage_closest_in_meaning() -> None:
+    from dataclasses import replace
+
+    from docent_api.reranking import reranked_pool
+
+    found = candidates(20)
+    found[15] = replace(found[15], similarity=0.95)
+
+    pool = reranked_pool(found)
+
+    assert len(pool) == 13 and pool[-1] is found[15]

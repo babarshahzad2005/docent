@@ -46,6 +46,7 @@ from docent_api.providers.base import (
     Message,
     ProviderUnavailable,
     Purpose,
+    Reranker,
     TextDelta,
     Usage,
 )
@@ -205,9 +206,12 @@ def ask(
     embedder: WordsEmbedder | None = None,
     conversation_id: UUID | None = None,
     rewriter: ScriptedModel | None = None,
+    reranker: Reranker | None = None,
 ) -> list[AnswerEvent]:
     turn = asyncio.run(start_turn(user.id, question, conversation_id, None))
-    return collect(answer(turn, embedder or WordsEmbedder(), model, rewriter=rewriter))
+    return collect(
+        answer(turn, embedder or WordsEmbedder(), model, rewriter=rewriter, reranker=reranker)
+    )
 
 
 @pytest.fixture
@@ -894,3 +898,24 @@ def test_a_notice_of_disagreeing_documents_is_sent_saved_and_logged(
     conn.commit()
     assert reply["conflict"][0]["value"] == "up to 10 days"
     assert log is not None and log["conflict"][1]["effective_date"] == "2019-11-01"
+
+
+def test_the_answer_reads_passages_in_the_rerankers_order_and_logs_its_scores(
+    conn: Connection[DictRow], reader: AuthUser
+) -> None:
+    from test_reranking import Reversing
+
+    question = "How much unused annual leave carries over?"
+    fused = ask(reader, question, ScriptedModel(["x"]))[0]
+    reranked = ask(reader, question, ScriptedModel(["x"]), reranker=Reversing())[0]
+
+    assert isinstance(fused, Started) and isinstance(reranked, Started)
+    assert reranked.message_id is not None
+    order = [s.chunk_id for s in fused.sources]
+    assert len(order) >= 2
+    assert [s.chunk_id for s in reranked.sources] == order[::-1]
+    log = conn.execute(
+        "select retrieved from app.answer_logs where message_id = %s",
+        (UUID(reranked.message_id),),
+    ).fetchone()
+    assert log is not None and all(p["rerank_score"] is not None for p in log["retrieved"])
