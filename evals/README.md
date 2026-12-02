@@ -4,11 +4,13 @@ Answer quality for Docent is measured here, not judged by feel.
 
 ## The Eval Set
 
-[`eval-set.jsonl`](eval-set.jsonl) holds 50 questions about the [Demo Collection](demo/), one per line:
+[`eval-set.jsonl`](eval-set.jsonl) holds 106 questions about the [Demo Collection](demo/), one per line:
 
-- **33 answerable**, each with its expected passages: the Document, and words the passage contains. A question can have more than one correct passage.
-- **3 conflict** questions, where the 2019 holiday calculation guidance and the January 2024 reforms disagree. Both versions are expected.
-- **14 unanswerable** questions, hand-written. Most sit near the Documents' subjects (sick pay in Germany, a parking policy, the office printer), so declining them is a real test; each was checked against the Documents' text, and questions the GitLab Handbook turned out to answer (sales bonuses, dress code) were replaced.
+- **75 answerable**, each with its expected passages: the Document, and words the passage contains. A question can have more than one correct passage.
+- **5 conflict** questions, where the 2019 holiday calculation guidance and the January 2024 reforms disagree. Both versions are expected.
+- **26 unanswerable** questions, hand-written. Most sit near the Documents' subjects (sick pay in Germany, a parking policy, statutory redundancy pay, GitLab RSU vesting), so declining them is a real test. Each was checked against the Documents' text, and questions the Documents turned out to answer (sales bonuses, dress code) were replaced.
+
+The first 50 date from M2. The other 56 were added for v1 (#112) to meet the PRD's size (at least 100, at least 25 unanswerable), mostly from Documents the first 50 didn't touch: pensions, contracts, discipline, minimum wage, and GitLab's onboarding, expenses, compensation, offboarding and careers pages. Each expected phrase was checked to appear word for word in its Document.
 
 Answerable questions were drafted from the Documents. Every item is reviewed by the maintainer (`"reviewed": true`).
 
@@ -48,6 +50,8 @@ The judge was spot-checked by hand on 10 items (20%): it agreed on 13 of 13 sent
   - Otherwise the check passes at once, so it can be a required check.
 - **On main**, the same subset runs after such a change. It becomes the baseline that pull requests are compared with, and a run with failed questions fails, so it is never used as one.
 - **Nightly** (03:17 UTC, or by hand), the full set runs, with every answerable question answered.
+
+When a pull request changes the Eval Set itself, both runs are measured on the questions they share, and the new questions are listed but not compared: adding harder questions lowers the scores without anything having regressed. Main's next run measures the whole set and becomes the baseline.
 
 A pull request is blocked when any of these happens:
 

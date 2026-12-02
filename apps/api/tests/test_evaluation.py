@@ -1,6 +1,7 @@
 """The Eval Set and its harness (#46): the set's shape, and how results are scored."""
 
 from collections import Counter
+from dataclasses import asdict
 from uuid import uuid4
 
 from docent_api.evaluation import (
@@ -10,18 +11,20 @@ from docent_api.evaluation import (
     markdown,
     regressions,
     report,
+    shared_questions,
     threshold_sweep,
 )
 from docent_api.retrieval import Passage
 from docent_api.settings import Settings
 
 
-def test_the_eval_set_has_50_items_with_at_least_12_unanswerable_and_some_conflicts() -> None:
+def test_the_eval_set_meets_the_prd_size() -> None:
     items = load()
     kinds = Counter(item.kind for item in items)
 
-    assert len(items) == 50
-    assert kinds["unanswerable"] >= 12 and kinds["conflict"] >= 3
+    # PRD §4: at least 100 questions, at least 25 unanswerable; #67: at least 5 conflicts.
+    assert len(items) >= 100
+    assert kinds["unanswerable"] >= 25 and kinds["conflict"] >= 5
     assert len({item.id for item in items}) == len(items)
     assert all(item.reviewed for item in items)  # every item checked by the maintainer
     for item in items:
@@ -208,3 +211,104 @@ def test_a_daily_quota_wait_gives_up_at_once_instead_of_hanging() -> None:
         asyncio.run(_generate(Spent(), "prompt"))  # type: ignore[arg-type]
 
     assert Spent.calls == 1 and time.monotonic() - started < 5
+
+
+def run_of(*results: Result) -> dict[str, object]:
+    summary = report(list(results), Settings())
+    return {**summary, "results": [asdict(r) for r in results]}
+
+
+def test_new_questions_are_measured_but_not_compared() -> None:
+    old = [Result(f"q{i}", "answerable", 0.8, hit_at_5=True) for i in range(9)]
+    main = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=True))
+    # The set grows by ten harder questions, all missed: hit@5 halves, nothing regressed.
+    harder = [Result(f"new{i}", "answerable", 0.7, hit_at_5=False) for i in range(10)]
+    grown = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=True), *harder)
+    assert regressions(main, grown)  # compared as they are, it would block
+
+    before, after, new = shared_questions(main, grown)
+
+    assert new == sorted(f"new{i}" for i in range(10))
+    assert after["metrics"]["hit_at_5"]["of"] == 10
+    assert regressions(before, after) == []
+    # A question main also asked that is now missed still blocks.
+    worse = run_of(*old, Result("q9", "answerable", 0.8, hit_at_5=False), *harder)
+    assert regressions(*shared_questions(main, worse)[:2]) == ["hit_at_5 fell from 100.0% to 90.0%"]
+
+
+def test_the_same_questions_are_compared_as_they_are() -> None:
+    main = run_of(Result("q1", "answerable", 0.8, hit_at_5=True))
+    current = run_of(Result("q1", "answerable", 0.8, hit_at_5=False))
+
+    assert shared_questions(main, current) == (main, current, [])
+    assert shared_questions(None, current) == (None, current, [])
+
+
+def test_a_large_set_is_embedded_in_batches_and_waits_out_the_minute(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import Embeddings, RateLimited
+
+    calls: list[int] = []
+    slept: list[float] = []
+
+    class Busy:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            calls.append(len(texts))
+            if len(calls) == 2:
+                raise RateLimited("fake", "per-minute quota", retry_after=20)
+            return Embeddings([[float(len(calls))] for _ in texts], None)  # type: ignore[arg-type]
+
+    async def no_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(evaluation, "embedder", Busy)
+    monkeypatch.setattr("asyncio.sleep", no_sleep)
+    vectors = asyncio.run(evaluation._embed_questions([f"q{i}" for i in range(106)]))
+
+    assert len(vectors) == 106
+    assert calls == [50, 50, 50, 6]  # the refused batch is sent again
+    assert slept == [21]
+
+
+def test_embedding_gives_up_when_the_daily_quota_is_gone(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import pytest
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import RateLimited
+
+    class Spent:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            raise RateLimited("fake", "daily quota", retry_after=3600)
+
+    monkeypatch.setattr(evaluation, "embedder", Spent)
+    with pytest.raises(RateLimited):
+        asyncio.run(evaluation._embed_questions(["q"]))
+
+
+def test_embedding_without_a_wait_given_waits_a_minute_then_gives_up(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import pytest
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import RateLimited
+
+    slept: list[float] = []
+
+    class Refusing:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            raise RateLimited("fake", "busy")
+
+    async def no_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(evaluation, "embedder", Refusing)
+    monkeypatch.setattr("asyncio.sleep", no_sleep)
+    with pytest.raises(RateLimited):
+        asyncio.run(evaluation._embed_questions(["q"]))
+
+    assert slept == [61, 61]

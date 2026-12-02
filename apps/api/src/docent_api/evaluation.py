@@ -68,6 +68,10 @@ HIT_AT = 5
 THRESHOLDS = [round(0.50 + 0.01 * i, 2) for i in range(31)]  # 0.50 to 0.80
 # Groq's free tier allows 8,000 tokens a minute; an answer with its prompt is about 4,500.
 SECONDS_BETWEEN_ANSWERS = 35.0
+# Gemini's free tier counts every text embedded against a limit of about 100 a minute.
+QUESTIONS_PER_EMBEDDING = 50
+# A wait longer than this means the daily quota is gone, not the minute's: give up.
+MAX_RATE_WAIT_SECONDS = 90
 
 JUDGE_PROMPT = """You check whether each numbered sentence of an answer is supported by the \
 passages it cites. Only the passages count: not your own knowledge.
@@ -147,7 +151,7 @@ async def evaluate(
     judge: Generator,
 ) -> list[Result]:
     user_id, demo_id = _demo_reader(conn)
-    vectors = (await embedder().embed([item.question for item in items], Purpose.QUERY)).vectors
+    vectors = await _embed_questions([item.question for item in items])
     results = []
     pace = _Pace(SECONDS_BETWEEN_ANSWERS)
     for item, vector in zip(items, vectors, strict=True):
@@ -182,6 +186,27 @@ async def evaluate(
         results.append(result)
         print(f"  {item.id}: {_line(result)}", file=sys.stderr)
     return results
+
+
+async def _embed_questions(questions: Sequence[str], attempts: int = 3) -> list[list[float]]:
+    """The questions' vectors, a batch at a time, waiting when Gemini asks for a minute's break.
+
+    An Eval Set larger than the free tier's per-minute limit otherwise fails on its first call.
+    """
+    vectors: list[list[float]] = []
+    for start in range(0, len(questions), QUESTIONS_PER_EMBEDDING):
+        batch = questions[start : start + QUESTIONS_PER_EMBEDDING]
+        for attempt in range(attempts):
+            try:
+                vectors += (await embedder().embed(batch, Purpose.QUERY)).vectors
+                break
+            except RateLimited as error:
+                wait = error.retry_after if error.retry_after is not None else 60.0
+                if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
+                    raise
+                print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
+                await asyncio.sleep(wait + 1)
+    return vectors
 
 
 class _Pace:
@@ -452,7 +477,6 @@ def schema_behind(conn: Connection[DictRow]) -> str | None:
 
 SCHEMA_BEHIND = 3  # exit code: the database lacks this code's migrations (see schema_behind)
 QUOTA_SPENT = 4  # exit code: the answer model's quota ran out, so the run measured too little
-MAX_RATE_WAIT_SECONDS = 90
 
 
 def main() -> None:
@@ -544,6 +568,33 @@ def regressions(baseline: dict[str, Any] | None, current: dict[str, Any]) -> lis
     return problems
 
 
+def shared_questions(
+    baseline: dict[str, Any] | None, current: dict[str, Any]
+) -> tuple[dict[str, Any] | None, dict[str, Any], list[str]]:
+    """When the Eval Set itself changed, both reports measured on the questions they share,
+    and the ids of the questions only `current` asked.
+
+    Adding questions (harder ones, say) changes every metric without anything regressing, so a
+    run is judged on the questions main also asked; the new ones are reported, not compared.
+    With the same questions, or without a baseline to compare, both come back as they were.
+    """
+    if baseline is None or "results" not in baseline or "results" not in current:
+        return baseline, current, []
+    before = {r["id"]: r for r in baseline["results"]}
+    after = {r["id"]: r for r in current["results"]}
+    if before.keys() == after.keys():
+        return baseline, current, []
+    common = before.keys() & after.keys()
+    settings = get_settings()
+
+    def remeasured(report_: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]:
+        results = [Result(**by_id[id_]) for id_ in by_id if id_ in common]
+        return {**report(results, settings), "errors": report_.get("errors", [])}
+
+    new = sorted(after.keys() - before.keys())
+    return remeasured(baseline, before), remeasured(current, after), new
+
+
 def compare() -> None:
     """`docent-eval-compare BASELINE CURRENT`: exit 1 when CURRENT regresses against main."""
     parser = argparse.ArgumentParser(prog="docent-eval-compare", description=compare.__doc__)
@@ -564,6 +615,12 @@ def compare() -> None:
         raise SystemExit(1)
     if baseline is None:
         print("No report from main to compare with: only failed questions are checked.")
+    baseline, current, new = shared_questions(baseline, current)
+    if new:
+        print(
+            f"The Eval Set changed: compared on the {current['questions']} questions main also "
+            f"asked; {len(new)} new ones are measured, not compared: {', '.join(new)}"
+        )
     problems = regressions(baseline, current)
     for problem in problems:
         print(f"Regression: {problem}")

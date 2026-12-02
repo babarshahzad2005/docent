@@ -94,7 +94,7 @@ Both run in Vercel's Singapore region, next to the database. A scheduled workflo
 
 ## Evaluation
 
-Answer quality is measured on the **Eval Set**: 50 maintainer-reviewed questions about the Demo Collection. 33 are answerable, each with its expected passages; 3 test Documents that disagree; 14 are unanswerable. The harness runs each question through Docent's own answer path, read-only, against the live Demo Collection. CI runs a subset on every pull request that changes the answer path, and blocks regressions. The full set runs nightly. Details are in [`evals/README.md`](evals/README.md).
+Answer quality is measured on the **Eval Set**: 106 reviewed questions about the Demo Collection. 75 are answerable, each with its expected passages; 5 test Documents that disagree; 26 are unanswerable. The harness runs each question through Docent's own answer path, read-only, against the live Demo Collection. CI runs a subset on every pull request that changes the answer path, and blocks regressions. The full set runs nightly. Details are in [`evals/README.md`](evals/README.md).
 
 | Metric | Result | Target | How it's measured |
 | --- | --- | --- | --- |
