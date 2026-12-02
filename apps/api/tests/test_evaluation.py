@@ -287,3 +287,28 @@ def test_embedding_gives_up_when_the_daily_quota_is_gone(monkeypatch) -> None:  
     monkeypatch.setattr(evaluation, "embedder", Spent)
     with pytest.raises(RateLimited):
         asyncio.run(evaluation._embed_questions(["q"]))
+
+
+def test_embedding_without_a_wait_given_waits_a_minute_then_gives_up(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import pytest
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import RateLimited
+
+    slept: list[float] = []
+
+    class Refusing:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            raise RateLimited("fake", "busy")
+
+    async def no_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(evaluation, "embedder", Refusing)
+    monkeypatch.setattr("asyncio.sleep", no_sleep)
+    with pytest.raises(RateLimited):
+        asyncio.run(evaluation._embed_questions(["q"]))
+
+    assert slept == [61, 61]

@@ -71,7 +71,7 @@ SECONDS_BETWEEN_ANSWERS = 35.0
 # Gemini's free tier counts every text embedded against a limit of about 100 a minute.
 QUESTIONS_PER_EMBEDDING = 50
 # A wait longer than this means the daily quota is gone, not the minute's: give up.
-LONGEST_EMBEDDING_WAIT = 90.0
+MAX_RATE_WAIT_SECONDS = 90
 
 JUDGE_PROMPT = """You check whether each numbered sentence of an answer is supported by the \
 passages it cites. Only the passages count: not your own knowledge.
@@ -188,7 +188,7 @@ async def evaluate(
     return results
 
 
-async def _embed_questions(questions: Sequence[str]) -> list[list[float]]:
+async def _embed_questions(questions: Sequence[str], attempts: int = 3) -> list[list[float]]:
     """The questions' vectors, a batch at a time, waiting when Gemini asks for a minute's break.
 
     An Eval Set larger than the free tier's per-minute limit otherwise fails on its first call.
@@ -196,13 +196,13 @@ async def _embed_questions(questions: Sequence[str]) -> list[list[float]]:
     vectors: list[list[float]] = []
     for start in range(0, len(questions), QUESTIONS_PER_EMBEDDING):
         batch = questions[start : start + QUESTIONS_PER_EMBEDDING]
-        for attempt in range(3):
+        for attempt in range(attempts):
             try:
                 vectors += (await embedder().embed(batch, Purpose.QUERY)).vectors
                 break
             except RateLimited as error:
                 wait = error.retry_after if error.retry_after is not None else 60.0
-                if attempt == 2 or wait > LONGEST_EMBEDDING_WAIT:
+                if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
                     raise
                 print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
                 await asyncio.sleep(wait + 1)
@@ -477,7 +477,6 @@ def schema_behind(conn: Connection[DictRow]) -> str | None:
 
 SCHEMA_BEHIND = 3  # exit code: the database lacks this code's migrations (see schema_behind)
 QUOTA_SPENT = 4  # exit code: the answer model's quota ran out, so the run measured too little
-MAX_RATE_WAIT_SECONDS = 90
 
 
 def main() -> None:
