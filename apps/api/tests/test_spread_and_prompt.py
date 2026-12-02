@@ -4,7 +4,7 @@ from datetime import date
 from uuid import UUID, uuid4
 
 from docent_api.answers import SYSTEM_PROMPT, build_prompt
-from docent_api.retrieval import PER_DOCUMENT, Passage, _spread
+from docent_api.retrieval import PER_DOCUMENT, Passage, spread
 
 
 def passage(
@@ -31,7 +31,7 @@ def test_one_long_document_cannot_crowd_out_the_others() -> None:
         passage(guidance, "guidance 1")
     ]
 
-    chosen = _spread(ranked, limit=8)
+    chosen = spread(ranked, limit=8)
 
     assert [p.content for p in chosen][:PER_DOCUMENT] == ["reforms 0", "reforms 1", "reforms 2"]
     assert "guidance 1" in [p.content for p in chosen]
@@ -43,7 +43,7 @@ def test_a_passage_far_down_the_ranking_does_not_displace_a_strong_one() -> None
     policy, other = uuid4(), uuid4()
     ranked = [passage(policy, f"policy {n}") for n in range(20)] + [passage(other, "weak")]
 
-    chosen = _spread(ranked, limit=8)
+    chosen = spread(ranked, limit=8)
 
     assert [p.content for p in chosen] == [f"policy {n}" for n in range(8)]
 
@@ -54,14 +54,14 @@ def test_the_passage_closest_in_meaning_always_stays() -> None:
     ranked += [passage(uuid4(), f"b{n}", similarity=0.60) for n in range(6)]
     ranked.insert(9, passage(a, "a-closest", similarity=0.90))
 
-    assert "a-closest" in [p.content for p in _spread(ranked, limit=8)]
+    assert "a-closest" in [p.content for p in spread(ranked, limit=8)]
 
 
 def test_with_one_document_the_best_passages_are_kept() -> None:
     only = uuid4()
     ranked = [passage(only, f"p{n}") for n in range(10)]
 
-    assert [p.content for p in _spread(ranked, limit=8)] == [f"p{n}" for n in range(8)]
+    assert [p.content for p in spread(ranked, limit=8)] == [f"p{n}" for n in range(8)]
 
 
 def test_each_source_shows_its_effective_date_and_the_rule_says_newer_wins() -> None:

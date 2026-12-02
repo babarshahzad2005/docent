@@ -99,7 +99,7 @@ from docent_api.members import (
     remove_member,
     transfer_ownership,
 )
-from docent_api.providers.registry import answer_generator, embedder
+from docent_api.providers.registry import answer_generator, embedder, reranker
 from docent_api.public import (
     PublicCollection,
     PublicCollectionNotFound,
@@ -917,7 +917,9 @@ async def ask(body: Question, user: User) -> StreamingResponse:
 
     async def events() -> AsyncIterator[str]:
         generator = answer_generator()
-        async for event in answer(turn, embedder(), generator, rewriter=generator):
+        async for event in answer(
+            turn, embedder(), generator, rewriter=generator, reranker=reranker()
+        ):
             yield to_sse(event)
 
     return StreamingResponse(
@@ -1091,7 +1093,7 @@ async def ask_public(
         ) from None
 
     async def events() -> AsyncIterator[str]:
-        async for event in answer(turn, embedder(), answer_generator()):
+        async for event in answer(turn, embedder(), answer_generator(), reranker=reranker()):
             yield to_sse(event)
 
     return StreamingResponse(
@@ -1209,7 +1211,7 @@ async def ask_with_key(
     sources: dict[int, SourceInfo] = {}
     done: Completed | None = None
     failed: Failed | None = None
-    async for event in answer(turn, embedder(), answer_generator()):
+    async for event in answer(turn, embedder(), answer_generator(), reranker=reranker()):
         if isinstance(event, Started):
             sources = {source.number: source for source in event.sources}
         elif isinstance(event, Completed):

@@ -29,7 +29,8 @@ jobs:
   eval:
     name: Eval Set (hit@5, faithfulness, declines)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 106 questions, paced for the free tiers: about an hour for a full run, plus reranks.
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: apps/api
@@ -47,7 +48,7 @@ jobs:
         run: |
           # What a change must touch to alter answers. Chunking and extraction aren't here:
           # the eval reads the Demo Collection as seeded, so they're measured after a reseed.
-          pattern='^(apps/api/src/docent_api/(answers|retrieval|verification|rewriting|evaluation|settings)\.py|apps/api/src/docent_api/providers/|apps/api/(pyproject\.toml|uv\.lock)|evals/(eval-set\.jsonl|demo/)|\.github/workflows/eval\.yml)'
+          pattern='^(apps/api/src/docent_api/(answers|retrieval|reranking|verification|rewriting|evaluation|settings)\.py|apps/api/src/docent_api/providers/|apps/api/(pyproject\.toml|uv\.lock)|evals/(eval-set\.jsonl|demo/)|\.github/workflows/eval\.yml)'
           if [ "$RUN" = full ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ -z "$BASE" ] || ! git cat-file -e "$BASE" 2>/dev/null; then
@@ -65,14 +66,15 @@ jobs:
           DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
         run: |
-          if [ -n "$DATABASE_URL" ] && [ -n "$GEMINI_API_KEY" ] && [ -n "$GROQ_API_KEY" ]; then
+          if [ -n "$DATABASE_URL" ] && [ -n "$GEMINI_API_KEY" ] && [ -n "$GROQ_API_KEY" ] && [ -n "$VOYAGE_API_KEY" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = pull_request ] && [ "${{ github.event.pull_request.head.repo.full_name }}" != "$GITHUB_REPOSITORY" -o "${{ github.actor }}" = "dependabot[bot]" ]; then
             echo "No eval secrets for forks and Dependabot: skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::The eval secrets (EVAL_DATABASE_URL, GEMINI_API_KEY, GROQ_API_KEY) are missing."
+            echo "::error::The eval secrets (EVAL_DATABASE_URL, GEMINI_API_KEY, GROQ_API_KEY, VOYAGE_API_KEY) are missing."
             exit 1
           fi
       - uses: astral-sh/setup-uv@v7
@@ -87,6 +89,7 @@ jobs:
           DATABASE_URL: ${{ secrets.EVAL_DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
         id: run
         run: |
           set +e

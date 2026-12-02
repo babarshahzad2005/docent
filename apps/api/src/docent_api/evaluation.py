@@ -53,12 +53,15 @@ from docent_api.providers.base import (
     Generator,
     Message,
     ProviderError,
+    ProviderUnavailable,
     Purpose,
     RateLimited,
+    Reranker,
     TextDelta,
 )
-from docent_api.providers.registry import embedder, generator_for
-from docent_api.retrieval import Passage, retrieve
+from docent_api.providers.registry import embedder, generator_for, reranker
+from docent_api.reranking import reordered, reranked_pool
+from docent_api.retrieval import PASSAGES, Passage, candidates, spread
 from docent_api.settings import Settings, get_settings
 from docent_api.verification import _claims, split_answer, verify
 
@@ -72,6 +75,9 @@ SECONDS_BETWEEN_ANSWERS = 35.0
 QUESTIONS_PER_EMBEDDING = 50
 # A wait longer than this means the daily quota is gone, not the minute's: give up.
 MAX_RATE_WAIT_SECONDS = 90
+# Voyage's free tier reranks 3 times a minute. The live path gives up on a slow or refused
+# rerank and keeps the fused order; the eval waits instead, so it measures reranking itself.
+SECONDS_BETWEEN_RERANKS = 21.0
 
 JUDGE_PROMPT = """You check whether each numbered sentence of an answer is supported by the \
 passages it cites. Only the passages count: not your own knowledge.
@@ -154,9 +160,15 @@ async def evaluate(
     vectors = await _embed_questions([item.question for item in items])
     results = []
     pace = _Pace(SECONDS_BETWEEN_ANSWERS)
+    rerank_pace = _Pace(SECONDS_BETWEEN_RERANKS)
+    ranker = reranker()
+    print(f"Reranking: {'on' if ranker else 'off (no VOYAGE_API_KEY)'}", file=sys.stderr)
     for item, vector in zip(items, vectors, strict=True):
-        passages = retrieve(conn, user_id, [demo_id], item.question, vector)
+        retrieved = candidates(conn, user_id, [demo_id], item.question, vector)
         conn.rollback()
+        passages = spread(retrieved, PASSAGES)
+        if not _weak_retrieval(item.question, passages):  # as the live path: declines first
+            passages = await _rerank(ranker, rerank_pace, item.question, retrieved)
         similarities = [p.similarity for p in passages if p.similarity is not None]
         result = Result(item.id, item.kind, max(similarities) if similarities else None)
         result.bypasses_threshold = bool(
@@ -207,6 +219,34 @@ async def _embed_questions(questions: Sequence[str], attempts: int = 3) -> list[
                 print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
                 await asyncio.sleep(wait + 1)
     return vectors
+
+
+async def _rerank(
+    ranker: Reranker | None,
+    pace: "_Pace",
+    question: str,
+    found: list[Passage],
+    attempts: int = 3,
+) -> list[Passage]:
+    """The passages an answer reads, reranked as the live path reranks them, but waiting out
+    the free tier's per-minute limit, or a brief outage, rather than falling back to the
+    fused order: the run measures reranking itself."""
+    if ranker is None or len(found) < 2:
+        return spread(found, PASSAGES)
+    pool = reranked_pool(found)
+    for attempt in range(attempts):
+        await pace.wait()
+        try:
+            ranking = await ranker.rerank(question, [p.content for p in pool])
+            return spread(reordered(pool, ranking), PASSAGES)
+        except (RateLimited, ProviderUnavailable) as error:
+            given = error.retry_after if isinstance(error, RateLimited) else None
+            wait = given if given is not None else 60.0 if isinstance(error, RateLimited) else 10.0
+            if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
+                raise
+            print(f"Voyage couldn't rerank ({error}): waiting {wait:.0f} s", file=sys.stderr)
+            await asyncio.sleep(wait + 1)
+    raise AssertionError("unreachable")
 
 
 class _Pace:

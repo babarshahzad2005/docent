@@ -40,17 +40,21 @@ from docent_api.providers.base import (
     Message,
     ProviderError,
     Purpose,
+    Reranker,
     TextDelta,
     Usage,
 )
 from docent_api.public import PublicCollectionNotFound, public_collection
+from docent_api.reranking import rerank
 from docent_api.retrieval import (
+    PASSAGES,
     KeyReader,
     Passage,
     Reader,
+    candidates,
     documents_state,
     readable_scope,
-    retrieve,
+    spread,
 )
 from docent_api.rewriting import HISTORY_TURNS, EarlierTurn, standalone_question
 from docent_api.settings import get_settings
@@ -333,7 +337,11 @@ async def start_api_turn(secret: str, question: str) -> Turn:
 
 
 async def answer(
-    turn: Turn, embedder: Embedder, generator: Generator, rewriter: Generator | None = None
+    turn: Turn,
+    embedder: Embedder,
+    generator: Generator,
+    rewriter: Generator | None = None,
+    reranker: Reranker | None = None,
 ) -> AsyncIterator[AnswerEvent]:
     """Answer the turn's question, yielding a start event, text deltas, then done (or error).
 
@@ -349,7 +357,12 @@ async def answer(
         )
         question = turn.standalone
         vector = await _embed_question(embedder, question)
-        turn.passages = await asyncio.to_thread(_retrieve, turn, vector)
+        found = await asyncio.to_thread(_retrieve, turn, vector)
+        # A decline doesn't depend on the order, so it is decided first: a question about to
+        # be declined spends none of the reranker's small free quota, nor its time.
+        fused = spread(found, PASSAGES)
+        weak = _weak_retrieval(question, fused)
+        turn.passages = fused if weak else await rerank(reranker, question, found)
         started = True
         yield Started(
             conversation_id=_text(turn.conversation_id),
@@ -357,7 +370,6 @@ async def answer(
             sources=[_source(number, p) for number, p in enumerate(turn.passages, start=1)],
             scope=[str(collection) for collection in turn.scope],
         )
-        weak = _weak_retrieval(question, turn.passages)
         state = "indexed" if turn.passages else await asyncio.to_thread(_documents_state, turn)
         if not turn.passages or weak:
             # Declined before asking the model: nothing to read, or nothing close enough.
@@ -619,7 +631,7 @@ def _retrieve(turn: Turn, vector: list[float] | None) -> list[Passage]:
     if not turn.scope:
         return []
     with get_pool().connection() as conn:
-        return retrieve(conn, turn.reader, turn.scope, turn.standalone, vector)
+        return candidates(conn, turn.reader, turn.scope, turn.standalone, vector)
 
 
 def _finish(
@@ -753,6 +765,9 @@ def _logged(number: int, passage: Passage) -> dict[str, Any]:
         "vector_rank": passage.vector_rank,
         "similarity": round(passage.similarity, 4) if passage.similarity is not None else None,
         "keyword_rank": passage.keyword_rank,
+        "rerank_score": (
+            round(passage.rerank_score, 4) if passage.rerank_score is not None else None
+        ),
     }
 
 
