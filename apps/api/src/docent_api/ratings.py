@@ -11,6 +11,8 @@ from psycopg import Connection
 from psycopg.rows import DictRow
 from pydantic import BaseModel, Field, field_validator
 
+from docent_api.library import public_now
+
 Reason = Literal["incorrect", "incomplete", "unsupported", "should_answer", "other"]
 
 
@@ -70,17 +72,14 @@ def rate_answer(conn: Connection[DictRow], user_id: UUID, message_id: UUID, rati
         raise AnswerStillSaving(message_id) if mine else AnswerNotFound(message_id)
 
 
-# A Visitor's answer can be rated for a day: long enough to read it, short enough that an
-# old answer's handle is worth nothing.
-VISITOR_RATING_WINDOW = "1 day"
-
-
 def rate_visitor_answer(
     conn: Connection[DictRow], collection_id: UUID, answer_id: UUID, rating: Rating
 ) -> None:
     """Save a Visitor's rating of an answer from a Public Collection (or the Widget showing
     it), replacing any earlier one. The answer's id, sent only to the Visitor who asked, is
-    what lets them rate it: Visitors have no account."""
+    what lets them rate it: Visitors have no account. It can be rated for a day (long enough
+    to read it, short enough that an old answer's id is worth nothing), and only while the
+    Collection is still public."""
     down = rating.rating == "down"
     row = conn.execute(
         f"""
@@ -88,7 +87,11 @@ def rate_visitor_answer(
         set rating = %(rating)s, rating_reason = %(reason)s, rating_note = %(note)s,
             rated_at = now()
         where id = %(answer)s and channel = 'public' and %(collection)s = any(scope)
-          and created_at > now() - interval '{VISITOR_RATING_WINDOW}'
+          and created_at > now() - interval '1 day'
+          and exists (
+              select 1 from app.collections c
+              where c.id = %(collection)s and {public_now("c")}
+          )
         returning id
         """,
         {

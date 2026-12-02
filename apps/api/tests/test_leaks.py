@@ -813,3 +813,11 @@ def test_a_visitor_rates_only_the_answer_they_were_given(
     assert (
         visitor.post(f"/public/{world.team_a}/answers/{answer}/rating", json=up).status_code == 404
     )
+    conn.execute("update app.answer_logs set created_at = now() where id = %s", (answer,))
+    conn.commit()
+    path = f"/public/{world.team_a}/answers/{answer}/rating"
+    assert visitor.post(path, json=up).status_code == 204
+    # Once the Collection stops being public, its answers can't be rated either.
+    stopped = owner.put(f"/collections/{world.team_a}/public", json={"public": False})
+    assert stopped.status_code == 200
+    assert visitor.post(path, json=up).status_code == 404

@@ -79,10 +79,12 @@ def promote(
             select 1 from app.chunks k
             join app.documents d on d.id = k.document_id
             join app.collections c on c.id = d.collection_id and c.is_demo
-            where d.name = %s and k.superseded_at is null and strpos(k.content, %s) > 0
+            where d.name = %s and k.superseded_at is null
+              -- As the eval matches it: case and runs of whitespace don't matter.
+              and strpos(lower(regexp_replace(k.content, '\s+', ' ', 'g')), %s) > 0
             limit 1
             """,
-            (passage["document"], passage["contains"]),
+            (passage["document"], " ".join(passage["contains"].split()).lower()),
         ).fetchone()
         if found is None:
             raise SystemExit(
