@@ -818,6 +818,7 @@ def test_a_visitor_rates_only_the_answer_they_were_given(
     path = f"/public/{world.team_a}/answers/{answer}/rating"
     assert visitor.post(path, json=up).status_code == 204
     # Once the Collection stops being public, its answers can't be rated either.
+    owner = client_for(database_url, world.users["owner"])  # signed in again after the visitor
     stopped = owner.put(f"/collections/{world.team_a}/public", json={"public": False})
     assert stopped.status_code == 200
     assert visitor.post(path, json=up).status_code == 404
