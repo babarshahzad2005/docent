@@ -68,6 +68,10 @@ HIT_AT = 5
 THRESHOLDS = [round(0.50 + 0.01 * i, 2) for i in range(31)]  # 0.50 to 0.80
 # Groq's free tier allows 8,000 tokens a minute; an answer with its prompt is about 4,500.
 SECONDS_BETWEEN_ANSWERS = 35.0
+# Gemini's free tier counts every text embedded against a limit of about 100 a minute.
+QUESTIONS_PER_EMBEDDING = 50
+# A wait longer than this means the daily quota is gone, not the minute's: give up.
+LONGEST_EMBEDDING_WAIT = 90.0
 
 JUDGE_PROMPT = """You check whether each numbered sentence of an answer is supported by the \
 passages it cites. Only the passages count: not your own knowledge.
@@ -147,7 +151,7 @@ async def evaluate(
     judge: Generator,
 ) -> list[Result]:
     user_id, demo_id = _demo_reader(conn)
-    vectors = (await embedder().embed([item.question for item in items], Purpose.QUERY)).vectors
+    vectors = await _embed_questions([item.question for item in items])
     results = []
     pace = _Pace(SECONDS_BETWEEN_ANSWERS)
     for item, vector in zip(items, vectors, strict=True):
@@ -182,6 +186,27 @@ async def evaluate(
         results.append(result)
         print(f"  {item.id}: {_line(result)}", file=sys.stderr)
     return results
+
+
+async def _embed_questions(questions: Sequence[str]) -> list[list[float]]:
+    """The questions' vectors, a batch at a time, waiting when Gemini asks for a minute's break.
+
+    An Eval Set larger than the free tier's per-minute limit otherwise fails on its first call.
+    """
+    vectors: list[list[float]] = []
+    for start in range(0, len(questions), QUESTIONS_PER_EMBEDDING):
+        batch = questions[start : start + QUESTIONS_PER_EMBEDDING]
+        for attempt in range(3):
+            try:
+                vectors += (await embedder().embed(batch, Purpose.QUERY)).vectors
+                break
+            except RateLimited as error:
+                wait = error.retry_after if error.retry_after is not None else 60.0
+                if attempt == 2 or wait > LONGEST_EMBEDDING_WAIT:
+                    raise
+                print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
+                await asyncio.sleep(wait + 1)
+    return vectors
 
 
 class _Pace:

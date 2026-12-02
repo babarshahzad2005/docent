@@ -242,3 +242,48 @@ def test_the_same_questions_are_compared_as_they_are() -> None:
 
     assert shared_questions(main, current) == (main, current, [])
     assert shared_questions(None, current) == (None, current, [])
+
+
+def test_a_large_set_is_embedded_in_batches_and_waits_out_the_minute(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import Embeddings, RateLimited
+
+    calls: list[int] = []
+    slept: list[float] = []
+
+    class Busy:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            calls.append(len(texts))
+            if len(calls) == 2:
+                raise RateLimited("fake", "per-minute quota", retry_after=20)
+            return Embeddings([[float(len(calls))] for _ in texts], None)  # type: ignore[arg-type]
+
+    async def no_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(evaluation, "embedder", Busy)
+    monkeypatch.setattr("asyncio.sleep", no_sleep)
+    vectors = asyncio.run(evaluation._embed_questions([f"q{i}" for i in range(106)]))
+
+    assert len(vectors) == 106
+    assert calls == [50, 50, 50, 6]  # the refused batch is sent again
+    assert slept == [21]
+
+
+def test_embedding_gives_up_when_the_daily_quota_is_gone(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import pytest
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import RateLimited
+
+    class Spent:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            raise RateLimited("fake", "daily quota", retry_after=3600)
+
+    monkeypatch.setattr(evaluation, "embedder", Spent)
+    with pytest.raises(RateLimited):
+        asyncio.run(evaluation._embed_questions(["q"]))
