@@ -19,7 +19,7 @@ from test_answers import (  # the same database pool, and no weak-retrieval decl
 
 from docent_api.answers import Started, load_conversation
 from docent_api.auth import AuthUser
-from docent_api.ratings import AnswerNotFound, Rating, rate_answer
+from docent_api.ratings import AnswerNotFound, AnswerStillSaving, Rating, rate_answer
 
 
 @pytest.fixture
@@ -90,3 +90,24 @@ def test_only_answers_can_be_rated(conn: Connection[DictRow], reader: AuthUser) 
 def test_a_note_is_kept_short() -> None:
     with pytest.raises(ValidationError):
         Rating(rating="down", note="x" * 501)
+
+
+def test_an_answer_whose_log_isnt_saved_yet_says_so(
+    conn: Connection[DictRow], reader: AuthUser
+) -> None:
+    _, message = answered(reader)
+    conn.execute("delete from app.answer_logs where message_id = %s", (message,))
+
+    with pytest.raises(AnswerStillSaving):
+        rate_answer(conn, reader.id, message, Rating(rating="up"))
+
+
+def test_a_reason_needs_a_thumbs_down(conn: Connection[DictRow], reader: AuthUser) -> None:
+    import psycopg
+
+    _, message = answered(reader)
+
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "update app.answer_logs set rating_reason = 'other' where message_id = %s", (message,)
+        )

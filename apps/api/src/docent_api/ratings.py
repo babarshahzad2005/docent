@@ -32,6 +32,10 @@ class AnswerNotFound(Exception):
     """No such answer, or not the User's."""
 
 
+class AnswerStillSaving(Exception):
+    """The User's answer has finished streaming, but its Answer Log entry isn't saved yet."""
+
+
 def rate_answer(conn: Connection[DictRow], user_id: UUID, message_id: UUID, rating: Rating) -> None:
     """Save the User's rating of one of their answers, replacing any earlier one."""
     down = rating.rating == "down"
@@ -55,4 +59,12 @@ def rate_answer(conn: Connection[DictRow], user_id: UUID, message_id: UUID, rati
         },
     ).fetchone()
     if row is None:
-        raise AnswerNotFound(message_id)
+        mine = conn.execute(
+            """
+            select 1 from app.messages m
+            join app.conversations c on c.id = m.conversation_id
+            where m.id = %s and m.role = 'assistant' and c.user_id = %s
+            """,
+            (message_id, user_id),
+        ).fetchone()
+        raise AnswerStillSaving(message_id) if mine else AnswerNotFound(message_id)

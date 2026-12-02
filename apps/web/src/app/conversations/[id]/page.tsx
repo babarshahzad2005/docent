@@ -65,6 +65,7 @@ async function SavedConversation({ params }: { params: Promise<{ id: string }> }
     turn.removed = message.removed;
     turn.conflict = message.conflict ?? null;
     turn.rating = message.rating ?? null;
+    turn.ratingReason = message.rating_reason ?? null;
     if (message.status === "interrupted") turn.error = "This answer was cut off. Ask again to get the whole answer.";
     if (message.status === "failed") turn.error = "Docent couldn’t answer this. Ask again.";
   }

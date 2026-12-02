@@ -2594,8 +2594,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Not one of the User's answers, or not finished yet */
+            /** @description Not one of the User's answers */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The answer is still being saved; try again in a moment */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

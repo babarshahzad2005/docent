@@ -108,7 +108,7 @@ from docent_api.public import (
     public_collection,
     set_public,
 )
-from docent_api.ratings import AnswerNotFound, Rating, Reason, rate_answer
+from docent_api.ratings import AnswerNotFound, AnswerStillSaving, Rating, Reason, rate_answer
 from docent_api.retrieval import PassageNotFound, passage_in_context
 from docent_api.scheduler import is_valid_trigger
 from docent_api.settings import get_settings
@@ -987,7 +987,10 @@ def change_conversation(
     operation_id="rateAnswer",
     tags=["answers"],
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={404: {"description": "Not one of the User's answers, or not finished yet"}},
+    responses={
+        404: {"description": "Not one of the User's answers"},
+        409: {"description": "The answer is still being saved; try again in a moment"},
+    },
 )
 def rate(message_id: UUID, body: Rating, user: User, conn: Db) -> None:
     """Rate one of the User's answers thumbs up or down; a thumbs-down may say why (#119).
@@ -996,6 +999,10 @@ def rate(message_id: UUID, body: Rating, user: User, conn: Db) -> None:
         rate_answer(conn, user.id, message_id, body)
     except AnswerNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That answer doesn’t exist.") from None
+    except AnswerStillSaving:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That answer is still being saved. Try again in a moment."
+        ) from None
 
 
 @app.get(

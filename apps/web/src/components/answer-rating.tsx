@@ -1,7 +1,7 @@
 "use client";
 
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { type AnswerRating as Rating, rateAnswer, type RatingReason } from "@/app/conversations-actions";
 import { Button } from "@/components/ui/button";
@@ -24,16 +24,19 @@ export function AnswerRating({
   messageId,
   declined,
   initial,
+  initialReason,
 }: {
   messageId: string;
   /** A Decline: "it should have answered" is the likely reason, not "it's wrong". */
   declined: boolean;
   initial?: Rating | null;
+  initialReason?: RatingReason | null;
 }) {
   const [rating, setRating] = useState<Rating | null>(initial ?? null);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState<RatingReason | null>(null);
+  const [reason, setReason] = useState<RatingReason | null>(initialReason ?? null);
+  const noButton = useRef<HTMLButtonElement>(null);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -43,7 +46,14 @@ export function AnswerRating({
     ? ["should_answer", "other"]
     : ["incorrect", "incomplete", "unsupported", "other"];
 
+  // Back to "No" when the form closes, so keyboard focus isn't lost with it.
+  const closeForm = () => {
+    setAsking(false);
+    requestAnimationFrame(() => noButton.current?.focus());
+  };
+
   const save = async (next: Rating, why?: { reason: RatingReason | null; note: string }) => {
+    if (saving) return;
     setSaving(true);
     setProblem(null);
     const result = await rateAnswer(messageId, {
@@ -59,7 +69,7 @@ export function AnswerRating({
       setAsking(false);
       setAnnouncement("Thanks for rating this answer helpful.");
     } else if (why) {
-      setAsking(false);
+      closeForm();
       setAnnouncement("Thanks. Your feedback was sent.");
     } else {
       setAsking(true);
@@ -77,7 +87,7 @@ export function AnswerRating({
           variant="ghost"
           size="sm"
           aria-pressed={rating === "up"}
-          disabled={saving}
+          aria-disabled={saving || undefined}
           onClick={() => void save("up")}
         >
           <ThumbsUpIcon aria-hidden="true" className={rating === "up" ? "fill-current" : undefined} />
@@ -86,9 +96,11 @@ export function AnswerRating({
         <Button
           variant="ghost"
           size="sm"
+          ref={noButton}
           aria-pressed={rating === "down"}
-          disabled={saving}
-          onClick={() => void save("down")}
+          aria-disabled={saving || undefined}
+          // Already a thumbs-down: reopen the reasons rather than wipe the ones given.
+          onClick={() => (rating === "down" ? setAsking(true) : void save("down"))}
         >
           <ThumbsDownIcon aria-hidden="true" className={rating === "down" ? "fill-current" : undefined} />
           No
@@ -131,10 +143,10 @@ export function AnswerRating({
             />
           </div>
           <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={saving}>
+            <Button type="submit" size="sm" aria-disabled={saving || undefined}>
               {saving ? "Sending…" : "Send feedback"}
             </Button>
-            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setAsking(false)}>
+            <Button type="button" variant="ghost" size="sm" onClick={closeForm}>
               Skip
             </Button>
           </div>

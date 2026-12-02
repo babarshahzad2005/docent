@@ -13,7 +13,7 @@ import {
 } from "@/components/scope-chips";
 import { CITATION_CHIP, type CitedSource, SourceMeta, SourcePane } from "@/components/source-pane";
 import { formatDate } from "@/lib/dates";
-import type { AnswerRating as AnswerRatingValue } from "@/app/conversations-actions";
+import type { AnswerRating as AnswerRatingValue, RatingReason } from "@/app/conversations-actions";
 import { AnswerRating } from "@/components/answer-rating";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +49,7 @@ export type Turn = {
   fading?: string[];
   /** The User's thumbs up or down on it, if they gave one (#119). */
   rating?: AnswerRatingValue | null;
+  ratingReason?: RatingReason | null;
 };
 
 // DESIGN.md › Motion: an unsupported claim fades out over 150ms, then the line updates.
@@ -415,6 +416,7 @@ function TurnView({
             messageId={turn.messageId}
             declined={turn.outcome === "declined"}
             initial={turn.rating}
+            initialReason={turn.ratingReason}
           />
         )}
       {turn.error && (

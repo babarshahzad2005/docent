@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
@@ -44,6 +44,16 @@ describe("Rating an answer", () => {
       note: "The part-time rule",
     });
     expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "No" })));
+  });
+
+  it("reopens the reasons, unchanged, when No is chosen again", async () => {
+    render(<AnswerRating messageId="m1" declined={false} initial="down" initialReason="incorrect" />);
+
+    await userEvent.click(screen.getByRole("button", { name: "No" }));
+
+    expect(actions.rateAnswer).not.toHaveBeenCalled();
+    expect((screen.getByRole("radio", { name: "It’s wrong" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("offers the reasons that fit a Decline", async () => {
