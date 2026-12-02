@@ -68,3 +68,36 @@ def rate_answer(conn: Connection[DictRow], user_id: UUID, message_id: UUID, rati
             (message_id, user_id),
         ).fetchone()
         raise AnswerStillSaving(message_id) if mine else AnswerNotFound(message_id)
+
+
+# A Visitor's answer can be rated for a day: long enough to read it, short enough that an
+# old answer's handle is worth nothing.
+VISITOR_RATING_WINDOW = "1 day"
+
+
+def rate_visitor_answer(
+    conn: Connection[DictRow], collection_id: UUID, answer_id: UUID, rating: Rating
+) -> None:
+    """Save a Visitor's rating of an answer from a Public Collection (or the Widget showing
+    it), replacing any earlier one. The answer's id, sent only to the Visitor who asked, is
+    what lets them rate it: Visitors have no account."""
+    down = rating.rating == "down"
+    row = conn.execute(
+        f"""
+        update app.answer_logs
+        set rating = %(rating)s, rating_reason = %(reason)s, rating_note = %(note)s,
+            rated_at = now()
+        where id = %(answer)s and channel = 'public' and %(collection)s = any(scope)
+          and created_at > now() - interval '{VISITOR_RATING_WINDOW}'
+        returning id
+        """,
+        {
+            "rating": rating.rating,
+            "reason": rating.reason if down else None,
+            "note": rating.note if down else None,
+            "answer": answer_id,
+            "collection": collection_id,
+        },
+    ).fetchone()
+    if row is None:
+        raise AnswerNotFound(answer_id)

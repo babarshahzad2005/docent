@@ -3,8 +3,10 @@
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
-import { type AnswerRating as Rating, rateAnswer, type RatingReason } from "@/app/conversations-actions";
+import type { AnswerRating as Rating, RatingReason } from "@/app/conversations-actions";
 import { Button } from "@/components/ui/button";
+import type { Result } from "@/lib/action-result";
+import type { RatingBody } from "@/lib/visitor-rating";
 
 const CONNECTION = "Can’t reach the server. Check your connection and try again.";
 
@@ -21,12 +23,13 @@ const REASONS: Record<RatingReason, string> = {
  * reasons and an optional note. Rating again replaces the earlier rating.
  */
 export function AnswerRating({
-  messageId,
+  rate,
   declined,
   initial,
   initialReason,
 }: {
-  messageId: string;
+  /** Saves the rating: the User's own answer, or a Visitor's by its answer id. */
+  rate: (rating: RatingBody) => Promise<Result<null>>;
   /** A Decline: "it should have answered" is the likely reason, not "it's wrong". */
   declined: boolean;
   initial?: Rating | null;
@@ -56,7 +59,7 @@ export function AnswerRating({
     if (saving) return;
     setSaving(true);
     setProblem(null);
-    const result = await rateAnswer(messageId, {
+    const result = await rate({
       rating: next,
       reason: why?.reason ?? null,
       note: why?.note.trim() || null,
