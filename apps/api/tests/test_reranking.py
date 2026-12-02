@@ -114,7 +114,7 @@ def test_the_answer_log_records_each_passages_rerank_score() -> None:
     assert _logged(1, fused)["rerank_score"] is None
 
 
-def test_the_reranker_also_reads_the_passage_closest_in_meaning() -> None:
+def test_the_reranker_always_reads_the_passage_closest_in_meaning() -> None:
     from dataclasses import replace
 
     from docent_api.reranking import reranked_pool
@@ -124,4 +124,16 @@ def test_the_reranker_also_reads_the_passage_closest_in_meaning() -> None:
 
     pool = reranked_pool(found)
 
-    assert len(pool) == 13 and pool[-1] is found[15]
+    assert len(pool) == 12 and found[15] in pool
+
+
+def test_the_reranker_reads_passages_from_more_than_one_document() -> None:
+    from dataclasses import replace
+
+    from docent_api.reranking import reranked_pool
+
+    one, other = uuid4(), uuid4()
+    found = [replace(p, document_id=one) for p in candidates(15)]
+    found.append(replace(candidates(1)[0], document_id=other, content="newer version"))
+
+    assert "newer version" in contents(reranked_pool(found))

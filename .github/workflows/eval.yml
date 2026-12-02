@@ -48,7 +48,7 @@ jobs:
         run: |
           # What a change must touch to alter answers. Chunking and extraction aren't here:
           # the eval reads the Demo Collection as seeded, so they're measured after a reseed.
-          pattern='^(apps/api/src/docent_api/(answers|retrieval|verification|rewriting|evaluation|settings)\.py|apps/api/src/docent_api/providers/|apps/api/(pyproject\.toml|uv\.lock)|evals/(eval-set\.jsonl|demo/)|\.github/workflows/eval\.yml)'
+          pattern='^(apps/api/src/docent_api/(answers|retrieval|reranking|verification|rewriting|evaluation|settings)\.py|apps/api/src/docent_api/providers/|apps/api/(pyproject\.toml|uv\.lock)|evals/(eval-set\.jsonl|demo/)|\.github/workflows/eval\.yml)'
           if [ "$RUN" = full ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ -z "$BASE" ] || ! git cat-file -e "$BASE" 2>/dev/null; then

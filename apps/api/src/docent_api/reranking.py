@@ -49,17 +49,11 @@ async def rerank(
 
 
 def reranked_pool(found: Sequence[Passage]) -> list[Passage]:
-    """The candidates the reranker reads: the best fused ones, and the passage closest in
-    meaning wherever it ranked, since the weak-retrieval decline depends on it."""
-    pool = list(found[:CANDIDATES])
-    closest = max(
-        (p for p in found if p.similarity is not None),
-        key=lambda p: p.similarity or 0.0,
-        default=None,
-    )
-    if closest is not None and closest not in pool:
-        pool.append(closest)
-    return pool
+    """The candidates the reranker reads: the best fused ones, spread across Documents as the
+    answer's passages are, so a Document that disagrees is among them (taking the top ones
+    as they came lost a disagreeing version on the Eval Set); the passage closest in meaning
+    is always one of them."""
+    return spread(list(found), CANDIDATES)
 
 
 def reordered(candidates: Sequence[Passage], ranking: Ranking) -> list[Passage]:
