@@ -24,6 +24,7 @@ rate limit, so a run measures that model and nothing else.
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -61,7 +62,12 @@ from docent_api.providers.base import (
     Reranker,
     TextDelta,
 )
-from docent_api.providers.registry import embedder, generator_for, reranker
+from docent_api.providers.registry import (
+    EMBEDDING_DIMENSIONS,
+    embedder,
+    generator_for,
+    reranker,
+)
 from docent_api.reranking import reordered, reranked_pool
 from docent_api.retrieval import PASSAGES, Passage, candidates, spread
 from docent_api.settings import Settings, get_settings
@@ -202,25 +208,58 @@ async def evaluate(
     return results
 
 
-async def _embed_questions(questions: Sequence[str], attempts: int = 3) -> list[list[float]]:
-    """The questions' vectors, a batch at a time, waiting when Gemini asks for a minute's break.
+# Questions' vectors from earlier runs (CI keeps this file between runs): the Eval Set rarely
+# changes, and embedding all of it every run spends the free daily quota production shares.
+EMBEDDING_CACHE = Path(
+    os.environ.get("EVAL_EMBEDDING_CACHE", REPO / ".cache" / "eval-embeddings.json")
+)
 
-    An Eval Set larger than the free tier's per-minute limit otherwise fails on its first call.
-    """
-    vectors: list[list[float]] = []
-    for start in range(0, len(questions), QUESTIONS_PER_EMBEDDING):
-        batch = questions[start : start + QUESTIONS_PER_EMBEDDING]
-        for attempt in range(attempts):
-            try:
-                vectors += (await embedder().embed(batch, Purpose.QUERY)).vectors
-                break
-            except RateLimited as error:
-                wait = error.retry_after if error.retry_after is not None else 60.0
-                if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
-                    raise
-                print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
-                await asyncio.sleep(wait + 1)
-    return vectors
+
+def _cache_key(question: str) -> str:
+    """Tied to the embedding model and size, so a vector from another model is never used."""
+    model = embedder()
+    name = f"{type(model).__name__}:{getattr(model, 'model', '')}:{EMBEDDING_DIMENSIONS}:query"
+    return hashlib.sha256(f"{name}|{question}".encode()).hexdigest()
+
+
+async def _embed_questions(
+    questions: Sequence[str], attempts: int = 3, cache: Path | None = None
+) -> list[list[float]]:
+    """The questions' vectors: from the cache, or a batch at a time from Gemini, waiting when it
+    asks for a minute's break (an Eval Set larger than the free tier's per-minute limit
+    otherwise fails on its first call)."""
+    cache = cache or EMBEDDING_CACHE
+    try:
+        known: dict[str, list[float]] = json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}
+    keys = [_cache_key(question) for question in questions]
+    missing = [q for q, key in zip(questions, keys, strict=True) if key not in known]
+    print(
+        f"Question vectors: {len(questions) - len(missing)} cached, {len(missing)} to embed",
+        file=sys.stderr,
+    )
+    embedded = len(known)
+    try:
+        for start in range(0, len(missing), QUESTIONS_PER_EMBEDDING):
+            batch = missing[start : start + QUESTIONS_PER_EMBEDDING]
+            for attempt in range(attempts):
+                try:
+                    found = (await embedder().embed(batch, Purpose.QUERY)).vectors
+                    known.update(zip((_cache_key(q) for q in batch), found, strict=True))
+                    break
+                except RateLimited as error:
+                    wait = error.retry_after if error.retry_after is not None else 60.0
+                    if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
+                        raise
+                    print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
+                    await asyncio.sleep(wait + 1)
+    finally:
+        # Kept even when the quota runs out part way: those vectors are already paid for.
+        if len(known) > embedded:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(known), encoding="utf-8")
+    return [known[key] for key in keys]
 
 
 async def _rerank(
@@ -518,7 +557,8 @@ def schema_behind(conn: Connection[DictRow]) -> str | None:
 
 
 SCHEMA_BEHIND = 3  # exit code: the database lacks this code's migrations (see schema_behind)
-QUOTA_SPENT = 4  # exit code: the answer model's quota ran out, so the run measured too little
+# Exit code: a free tier's quota ran out (answers, embeddings or reranks): too little measured.
+QUOTA_SPENT = 4
 
 
 def to_answer(
@@ -573,7 +613,12 @@ def main() -> None:
         if behind is not None:
             print(behind)
             raise SystemExit(SCHEMA_BEHIND)
-        results = asyncio.run(evaluate(conn, items, answer_ids, generator, judge))
+        try:
+            results = asyncio.run(evaluate(conn, items, answer_ids, generator, judge))
+        except RateLimited as error:
+            # Embeddings or reranks, past waiting for: a free tier's daily quota is spent.
+            print(f"A free tier's quota ran out, so this run measured nothing: {error}")
+            raise SystemExit(QUOTA_SPENT) from error
     summary = report(results, settings)
     if args.part is not None:
         summary["part"] = "{}/{}".format(*args.part)
