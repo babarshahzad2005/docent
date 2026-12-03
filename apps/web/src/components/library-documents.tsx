@@ -34,10 +34,13 @@ const ACCEPT = [
   ".md",
   ".markdown",
   ".txt",
+  ".html",
+  ".htm",
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "text/markdown",
   "text/plain",
+  "text/html",
 ].join(",");
 const POLL_MS = 2000;
 const PARALLEL_UPLOADS = 3;
@@ -587,7 +590,7 @@ export function LibraryDocuments({
         </h1>
         <p className="text-muted-foreground text-pretty">
           Docent answers questions only from documents you add. Upload PDFs,
-          Word documents, Markdown, or plain text to{" "}
+          Word documents, Markdown, web pages (.html), or plain text to{" "}
           {personal ? `your ${collection.name} collection` : "this collection"}{" "}
           to get started. You can choose several at once, or drop them here.
         </p>

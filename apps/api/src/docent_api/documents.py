@@ -30,6 +30,8 @@ FILE_TYPES = {
     ".md": "markdown",
     ".markdown": "markdown",
     ".txt": "text",
+    ".html": "html",
+    ".htm": "html",
 }
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
@@ -150,8 +152,8 @@ def start_upload(
     extension = PurePosixPath(name).suffix.lower()
     if extension not in FILE_TYPES:
         raise UploadRejected(
-            f"{name} can\u2019t be added: Docent reads PDF, Word (.docx), Markdown (.md), and "
-            "plain text (.txt) files."
+            f"{name} can\u2019t be added: Docent reads PDF, Word (.docx), Markdown (.md), "
+            "web page (.html), and plain text (.txt) files."
         )
     if size_bytes > MAX_FILE_BYTES:
         raise UploadRejected(
