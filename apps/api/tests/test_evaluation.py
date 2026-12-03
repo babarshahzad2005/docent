@@ -349,3 +349,18 @@ def test_combined_runs_keep_each_answer_from_the_run_that_answered_it() -> None:
     assert summary["metrics"]["answerable_answered"] == {"rate": 0.5, "of": 2, "count": 1}
     assert summary["metrics"]["faithfulness"] == {"rate": 1.0, "of": 2, "count": 2}
     assert [source["run"] for source in summary["combined_from"]] == ["run-1/2", "run-2/2"]
+
+
+def test_combined_runs_keep_the_latest_runs_errors_and_only_its_questions() -> None:
+    older = [
+        Result("a", "answerable", 0.8, hit_at_5=True, answered=True, claims=1, supported=1),
+        Result("gone", "answerable", 0.8, hit_at_5=True),
+    ]
+    newer = [Result("a", "answerable", 0.8, hit_at_5=True, outcome="error")]
+    reports = [{**report(rows, Settings()), "old_field": 1} for rows in (older, newer)]
+    reports[0]["results"][0]["old_field"] = 1  # a field this harness no longer has
+
+    summary = combined(reports, Settings())
+
+    assert summary["errors"] == ["a"]
+    assert summary["questions"] == 1

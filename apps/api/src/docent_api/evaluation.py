@@ -1,6 +1,6 @@
 """The Eval Set harness (#46): how well Docent answers the Demo Collection, measured.
 
-    uv run docent-eval                        # all 50 questions, with answers and the judge
+    uv run docent-eval                        # every question, with answers and the judge
     uv run docent-eval --answers 10           # every question retrieved, 10 answered (CI)
     uv run docent-eval --part 1/3             # every question retrieved, a third answered
     uv run docent-eval --out report.json
@@ -610,15 +610,23 @@ ANSWER_FIELDS = (
 def combined(reports: Sequence[dict[str, Any]], settings: Settings) -> dict[str, Any]:
     """One report from runs that each answered a part of the set (#130), oldest first: every
     question as the latest run retrieved it, with its answer from the latest run that
-    answered it. Questions no run answered stay unanswered, and aren't counted."""
+    answered it. Questions no run answered stay unanswered, and aren't counted; questions the
+    latest run no longer asks (the set changed) are left out."""
     by_id: dict[str, dict[str, Any]] = {}
     for report_ in reports:
         for result in report_["results"]:
             earlier = by_id.get(result["id"])
-            if result["answered"] is None and earlier is not None:
+            # Not attempted in this run (an error is an attempt, and stays): the earlier answer.
+            if result["outcome"] is None and earlier is not None:
                 result = {**result, **{name: earlier[name] for name in ANSWER_FIELDS}}
             by_id[result["id"]] = result
-    summary = report([Result(**result) for result in by_id.values()], settings)
+    asked = [result["id"] for result in reports[-1]["results"]]
+    fields = Result.__dataclass_fields__.keys()
+    summary = report(
+        # Fields a newer harness dropped are ignored, so older reports still combine.
+        [Result(**{k: v for k, v in by_id[id_].items() if k in fields}) for id_ in asked],
+        settings,
+    )
     summary["combined_from"] = [
         {"part": r.get("part"), "run": r.get("run"), "answered": r["answered_in_run"]}
         for r in reports
