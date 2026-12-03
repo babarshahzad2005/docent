@@ -108,7 +108,14 @@ from docent_api.public import (
     public_collection,
     set_public,
 )
-from docent_api.ratings import AnswerNotFound, AnswerStillSaving, Rating, Reason, rate_answer
+from docent_api.ratings import (
+    AnswerNotFound,
+    AnswerStillSaving,
+    Rating,
+    Reason,
+    rate_answer,
+    rate_visitor_answer,
+)
 from docent_api.retrieval import PassageNotFound, passage_in_context
 from docent_api.scheduler import is_valid_trigger
 from docent_api.settings import get_settings
@@ -1129,6 +1136,26 @@ async def ask_public(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post(
+    "/public/{collection_id}/answers/{answer_id}/rating",
+    operation_id="ratePublicAnswer",
+    tags=["public"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {
+            "description": "No such answer from this Collection, older than a day, or not saved yet"
+        }
+    },
+)
+def rate_public(collection_id: UUID, answer_id: UUID, body: Rating, conn: Db) -> None:
+    """Rate a Visitor's answer thumbs up or down, by the `answer_id` its stream ended with
+    (#119). Rating again replaces the earlier rating."""
+    try:
+        rate_visitor_answer(conn, collection_id, answer_id, body)
+    except AnswerNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That answer can’t be rated now.") from None
 
 
 @app.get(

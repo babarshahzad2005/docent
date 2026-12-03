@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
 const actions = vi.hoisted(() => ({ rateAnswer: vi.fn() }));
-vi.mock("@/app/conversations-actions", () => actions);
 
 import { AnswerRating } from "./answer-rating";
 
@@ -17,7 +16,7 @@ afterEach(cleanup);
 
 describe("Rating an answer", () => {
   it("saves a thumbs-up at once", async () => {
-    const { container } = render(<AnswerRating messageId="m1" declined={false} />);
+    const { container } = render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined={false} />);
     expect((await axe(container)).violations).toEqual([]);
 
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
@@ -28,7 +27,7 @@ describe("Rating an answer", () => {
   });
 
   it("asks why after a thumbs-down, and sends the reason and note", async () => {
-    const { container } = render(<AnswerRating messageId="m1" declined={false} />);
+    const { container } = render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined={false} />);
 
     await userEvent.click(screen.getByRole("button", { name: "No" }));
     expect(actions.rateAnswer).toHaveBeenCalledWith("m1", { rating: "down", reason: null, note: null });
@@ -48,7 +47,7 @@ describe("Rating an answer", () => {
   });
 
   it("reopens the reasons, unchanged, when No is chosen again", async () => {
-    render(<AnswerRating messageId="m1" declined={false} initial="down" initialReason="incorrect" />);
+    render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined={false} initial="down" initialReason="incorrect" />);
 
     await userEvent.click(screen.getByRole("button", { name: "No" }));
 
@@ -57,7 +56,7 @@ describe("Rating an answer", () => {
   });
 
   it("offers the reasons that fit a Decline", async () => {
-    render(<AnswerRating messageId="m1" declined />);
+    render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined />);
 
     await userEvent.click(screen.getByRole("button", { name: "No" }));
 
@@ -66,7 +65,7 @@ describe("Rating an answer", () => {
   });
 
   it("shows an earlier rating, and changing it replaces it", async () => {
-    render(<AnswerRating messageId="m1" declined={false} initial="down" />);
+    render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined={false} initial="down" />);
     expect(screen.getByRole("button", { name: "No" }).getAttribute("aria-pressed")).toBe("true");
 
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
@@ -76,7 +75,7 @@ describe("Rating an answer", () => {
 
   it("says when the rating couldn't be saved", async () => {
     actions.rateAnswer.mockResolvedValue({ ok: false, message: "That answer doesn’t exist." });
-    render(<AnswerRating messageId="m1" declined={false} />);
+    render(<AnswerRating rate={(rating) => actions.rateAnswer("m1", rating)} declined={false} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
 

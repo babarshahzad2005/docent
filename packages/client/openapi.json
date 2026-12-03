@@ -3382,6 +3382,66 @@
         ]
       }
     },
+    "/public/{collection_id}/answers/{answer_id}/rating": {
+      "post": {
+        "description": "Rate a Visitor's answer thumbs up or down, by the `answer_id` its stream ended with\n(#119). Rating again replaces the earlier rating.",
+        "operationId": "ratePublicAnswer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Collection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "answer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such answer from this Collection, older than a day, or not saved yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rate Public",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/public/{collection_id}/passages/{chunk_id}": {
       "get": {
         "description": "A passage of a Public Collection with its neighbours, for a Visitor's Citation.",

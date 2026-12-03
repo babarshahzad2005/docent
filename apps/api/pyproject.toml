@@ -27,6 +27,7 @@ docent-setup-scheduler = "docent_api.scheduler:main"
 docent-eval = "docent_api.evaluation:main"
 docent-eval-compare = "docent_api.evaluation:compare"
 docent-demo = "docent_api.demo:main"
+docent-ratings = "docent_api.rating_review:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
