@@ -48,7 +48,7 @@ It writes `evals/results/latest.json` and a Markdown summary, and reports these 
 | Answerable answered | Answerable questions answered, not declined or hidden | |
 | Conflicts both retrieved | Conflict questions with both versions among the 8 passages | |
 
-The judge is `gemini-3.5-flash-lite`, never the answer model (`gpt-oss-120b` on Groq). Answers use the answer model alone, at temperature 0, with no fallback, paced to Groq's free tier. `--answers N` answers only the first N answerable questions; every question is still retrieved, and the unanswerable ones are always run.
+The judge is `gemini-3.5-flash-lite`, never the answer model (`gpt-oss-120b` on Groq). Answers use the answer model alone, at temperature 0, with no fallback, paced to Groq's free tier. `--answers N` answers only the first N answerable questions, and `--part K/N` answers only the K-th of N fixed parts of them (every N-th question, from the K-th). Either way, every question is still retrieved, and the unanswerable ones are always run.
 
 Faithfulness is measured on what the reader sees, by sentence. The PRD's wording ("citations whose passage supports the claim") is close: verification has already removed every claim whose quote isn't in its passage, so the judge measures the gap quote matching leaves (ADR 0007).
 
@@ -62,7 +62,9 @@ The judge was spot-checked by hand on 10 items (20%): it agreed on 13 of 13 sent
   - If the change touches the answer path, every question is retrieved and the first 8 answerable ones are answered. The answer path is answers, retrieval, verification, rewriting, providers, settings, the harness, the set, the Demo Documents, or the dependencies. The result is compared with main's latest run.
   - Otherwise the check passes at once, so it can be a required check.
 - **On main**, the same subset runs after such a change. It becomes the baseline that pull requests are compared with, and a run with failed questions fails, so it is never used as one.
-- **Nightly** (03:17 UTC, or by hand), the full set runs, with every answerable question answered.
+- **Nightly** (03:17 UTC, or by hand), every question is retrieved, and a third of the answerable and conflict questions are answered: a different third each night, in turn (#130). The run is then combined, with `docent-eval-combine`, with the latest runs of the other two thirds into one report of the whole set: retrieval as the latest run measured it, and each answer from the run that answered it.
+
+Answering all 80 answerable and conflict questions in one night would need more than the answer model's free daily allowance (about 200,000 tokens, at roughly 4,500 per answer): the first full run, on 2026-12-02, ran out after 58 questions. A night now makes about 32 answer-model calls: 27 answers, and the 5 or so unanswerable questions that get past the similarity threshold. That is roughly 145,000 tokens, which leaves room for about 12 live answers. #130 proposed halves, but half is about 45 calls, close to 200,000 tokens: the whole allowance. The parts are fixed while the set is unchanged, so the same third can be compared from one run to the next; inserting a question reassigns the ones after it, and the combined report then counts only the questions the latest run asked. Its answers usually come from the last three nights (each third's latest run that measured), and it lists the runs it comes from.
 
 When a pull request changes the Eval Set itself, both runs are measured on the questions they share, and the new questions are listed but not compared: adding harder questions lowers the scores without anything having regressed. Main's next run measures the whole set and becomes the baseline.
 
@@ -75,7 +77,7 @@ A pull request is blocked when any of these happens:
 
 The metrics that depend on what the models write (answerable answered, faithfulness, answers judged) get an allowance of one item: at temperature 0 they still vary a little, and one answer of 8 is 12.5 points. Retrieval metrics get no allowance, because they don't vary.
 
-The issue (#46) asked for a 30-question subset on every pull request. Answers share Groq's free tier with production, about 200,000 tokens a day at roughly 4,500 tokens per answer. So pull requests answer 8 questions and retrieve all 50, only when the answer path changed, and the full set runs nightly (PRD decision log, 2026-11-19).
+The issue (#46) asked for a 30-question subset on every pull request. Answers share Groq's free tier with production, about 200,000 tokens a day at roughly 4,500 tokens per answer. So pull requests answer 8 questions and retrieve every question, only when the answer path changed (PRD decision log, 2026-11-19). The nightly run answers the rest a third at a time (#130).
 
 A pull request that brings a database migration can't be measured against the live database, which only migrates once the change is merged. Its check passes with a note, and main's run after the merge measures it.
 

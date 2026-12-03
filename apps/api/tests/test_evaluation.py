@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from docent_api.evaluation import (
     Result,
+    combined,
     found,
     load,
     markdown,
@@ -13,6 +14,7 @@ from docent_api.evaluation import (
     report,
     shared_questions,
     threshold_sweep,
+    to_answer,
 )
 from docent_api.retrieval import Passage
 from docent_api.settings import Settings
@@ -312,3 +314,53 @@ def test_embedding_without_a_wait_given_waits_a_minute_then_gives_up(monkeypatch
         asyncio.run(evaluation._embed_questions(["q"]))
 
     assert slept == [61, 61]
+
+
+def test_the_parts_are_fixed_disjoint_and_together_answer_every_question() -> None:
+    items = load()
+    unanswerable = {item.id for item in items if item.kind == "unanswerable"}
+    parts = [to_answer(items, part=(k, 3)) for k in (1, 2, 3)]
+
+    assert parts == [to_answer(load(), part=(k, 3)) for k in (1, 2, 3)]  # the same every run
+    answered = [part - unanswerable for part in parts]
+    assert not (answered[0] & answered[1] or answered[0] & answered[2] or answered[1] & answered[2])
+    assert set().union(*parts) == to_answer(items)
+    assert all(unanswerable <= part for part in parts)  # declines measured in every run
+    assert max(map(len, answered)) - min(map(len, answered)) <= 1
+
+
+def test_combined_runs_keep_each_answer_from_the_run_that_answered_it() -> None:
+    # Two runs that each answered one question: retrieval comes from the latest run.
+    older = [
+        Result("a", "answerable", 0.8, hit_at_5=False, answered=True, claims=2, supported=2),
+        Result("b", "answerable", 0.7, hit_at_5=True),
+    ]
+    newer = [
+        Result("a", "answerable", 0.8, hit_at_5=True),
+        Result("b", "answerable", 0.7, hit_at_5=True, answered=False, outcome="declined"),
+    ]
+    reports = []
+    for part, rows in (("1/2", older), ("2/2", newer)):
+        reports.append({**report(rows, Settings()), "part": part, "run": f"run-{part}"})
+
+    summary = combined(reports, Settings())
+
+    assert summary["metrics"]["hit_at_5"]["count"] == 2  # the newer run's retrieval
+    assert summary["metrics"]["answerable_answered"] == {"rate": 0.5, "of": 2, "count": 1}
+    assert summary["metrics"]["faithfulness"] == {"rate": 1.0, "of": 2, "count": 2}
+    assert [source["run"] for source in summary["combined_from"]] == ["run-1/2", "run-2/2"]
+
+
+def test_combined_runs_keep_the_latest_runs_errors_and_only_its_questions() -> None:
+    older = [
+        Result("a", "answerable", 0.8, hit_at_5=True, answered=True, claims=1, supported=1),
+        Result("gone", "answerable", 0.8, hit_at_5=True),
+    ]
+    newer = [Result("a", "answerable", 0.8, hit_at_5=True, outcome="error")]
+    reports = [{**report(rows, Settings()), "old_field": 1} for rows in (older, newer)]
+    reports[0]["results"][0]["old_field"] = 1  # a field this harness no longer has
+
+    summary = combined(reports, Settings())
+
+    assert summary["errors"] == ["a"]
+    assert summary["questions"] == 1

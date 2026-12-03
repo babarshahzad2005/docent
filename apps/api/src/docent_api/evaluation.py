@@ -1,7 +1,8 @@
 """The Eval Set harness (#46): how well Docent answers the Demo Collection, measured.
 
-    uv run docent-eval                        # all 50 questions, with answers and the judge
+    uv run docent-eval                        # every question, with answers and the judge
     uv run docent-eval --answers 10           # every question retrieved, 10 answered (CI)
+    uv run docent-eval --part 1/3             # every question retrieved, a third answered
     uv run docent-eval --out report.json
 
 For each question in `evals/eval-set.jsonl` it runs Docent's own answer path (retrieval, the
@@ -24,6 +25,7 @@ rate limit, so a run measures that model and nothing else.
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -519,10 +521,41 @@ SCHEMA_BEHIND = 3  # exit code: the database lacks this code's migrations (see s
 QUOTA_SPENT = 4  # exit code: the answer model's quota ran out, so the run measured too little
 
 
+def to_answer(
+    items: Sequence[Item], answers: int | None = None, part: tuple[int, int] | None = None
+) -> set[str]:
+    """The questions a run answers: all of them, the first `answers` answerable ones, or one
+    fixed part of them (`part` = (k, n): every n-th, from the k-th), so that runs of each part
+    in turn answer the whole set without one run spending a day's quota (#130).
+
+    Unanswerable questions are always answered, so declines are measured in every run; most
+    are declined before the model, and cost nothing."""
+    answerable = [item for item in items if item.kind != "unanswerable"]
+    if answers is not None:
+        chosen = answerable[:answers]
+    elif part is not None:
+        k, n = part
+        chosen = answerable[k - 1 :: n]
+    else:
+        chosen = answerable
+    return {item.id for item in chosen} | {i.id for i in items if i.kind == "unanswerable"}
+
+
+def _part(value: str) -> tuple[int, int]:
+    k, _, n = value.partition("/")
+    if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
+        raise argparse.ArgumentTypeError("a part is K/N, with 1 <= K <= N: 1/3, say")
+    return int(k), int(n)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="docent-eval", description=__doc__.splitlines()[0])
-    parser.add_argument(
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
         "--answers", type=int, default=None, help="answer only the first N answerable questions"
+    )
+    which.add_argument(
+        "--part", type=_part, default=None, help="answer only part K of N of them (K/N)"
     )
     parser.add_argument("--out", type=Path, default=REPO / "evals" / "results" / "latest.json")
     args = parser.parse_args()
@@ -530,15 +563,7 @@ def main() -> None:
         parser.error("--answers must be 0 or more")
     settings = get_settings()
     items = load()
-    answerable = [item for item in items if item.kind != "unanswerable"]
-    answer_ids = (
-        {item.id for item in answerable[: args.answers]}
-        if args.answers is not None
-        else {item.id for item in items}
-    )
-    # Unanswerable questions are always among those answered, so declines are measured.
-    if args.answers is not None:
-        answer_ids |= {item.id for item in items if item.kind == "unanswerable"}
+    answer_ids = to_answer(items, args.answers, args.part)
     generator = generator_for(settings.answer_model, settings)
     judge = generator_for(settings.judge_model, settings)
     with psycopg.connect(
@@ -550,6 +575,10 @@ def main() -> None:
             raise SystemExit(SCHEMA_BEHIND)
         results = asyncio.run(evaluate(conn, items, answer_ids, generator, judge))
     summary = report(results, settings)
+    if args.part is not None:
+        summary["part"] = "{}/{}".format(*args.part)
+    if os.environ.get("EVAL_RUN_URL"):
+        summary["run"] = os.environ["EVAL_RUN_URL"]  # where this run's log is, in CI
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     args.out.with_suffix(".md").write_text(markdown(summary), encoding="utf-8")
@@ -560,6 +589,69 @@ def main() -> None:
             f"The answer model's quota ran out on {len(limited)} questions: {', '.join(limited)}."
         )
         raise SystemExit(QUOTA_SPENT)
+
+
+# --- Combining the runs of each part ------------------------------------------------------
+
+# What a run that answered a question measured about the answer (see Result).
+ANSWER_FIELDS = (
+    "answered",
+    "outcome",
+    "answer",
+    "claims",
+    "supported",
+    "judge_failed",
+    "notice_documents",
+    "notice_complete",
+    "rate_limited",
+)
+
+
+def combined(reports: Sequence[dict[str, Any]], settings: Settings) -> dict[str, Any]:
+    """One report from runs that each answered a part of the set (#130), oldest first: every
+    question as the latest run retrieved it, with its answer from the latest run that
+    answered it. Questions no run answered stay unanswered, and aren't counted; questions the
+    latest run no longer asks (the set changed) are left out."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for report_ in reports:
+        for result in report_["results"]:
+            earlier = by_id.get(result["id"])
+            # Not attempted in this run (an error is an attempt, and stays): the earlier answer.
+            if result["outcome"] is None and earlier is not None:
+                result = {**result, **{name: earlier[name] for name in ANSWER_FIELDS}}
+            by_id[result["id"]] = result
+    asked = [result["id"] for result in reports[-1]["results"]]
+    fields = Result.__dataclass_fields__.keys()
+    summary = report(
+        # Fields a newer harness dropped are ignored, so older reports still combine.
+        [Result(**{k: v for k, v in by_id[id_].items() if k in fields}) for id_ in asked],
+        settings,
+    )
+    summary["combined_from"] = [
+        {"part": r.get("part"), "run": r.get("run"), "answered": r["answered_in_run"]}
+        for r in reports
+    ]
+    return summary
+
+
+def combine() -> None:
+    """`docent-eval-combine --out OUT REPORT...`: one report from runs of each part, oldest
+    first."""
+    parser = argparse.ArgumentParser(prog="docent-eval-combine", description=combine.__doc__)
+    parser.add_argument("reports", type=Path, nargs="+")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    reports = [json.loads(path.read_text(encoding="utf-8")) for path in args.reports]
+    summary = combined(reports, get_settings())
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    sources = "; ".join(
+        f"part {source['part'] or 'all'}: {source['run'] or 'local'}"
+        for source in summary["combined_from"]
+    )
+    text = markdown(summary) + f"\nCombined from {len(reports)} runs ({sources}).\n"
+    args.out.with_suffix(".md").write_text(text, encoding="utf-8")
+    print(text)
 
 
 # --- Blocking regressions in CI -----------------------------------------------------------

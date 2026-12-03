@@ -5,7 +5,10 @@ name: Eval
 #   then compared with main's latest run; a regression fails the check. Otherwise the check
 #   passes at once, so it can be a required check without holding other pull requests up.
 # - Main: the same subset when the answer path changed; the baseline pull requests use.
-# - Nightly, or by hand: the full set, every answerable question answered.
+# - Nightly, or by hand: every question retrieved, and a third of the answerable ones
+#   answered, a different third each night (#130): all of them would spend more than the
+#   answer model's free daily quota. Each run is combined with the latest runs of the other
+#   two thirds, into one report of the whole set.
 # Answers come from the free tiers shared with production, so runs are kept small and paced.
 
 on:
@@ -15,6 +18,12 @@ on:
   schedule:
     - cron: "17 3 * * *" # nightly, while production is quiet
   workflow_dispatch:
+    inputs:
+      part:
+        description: "Which third to answer; empty: tonight's"
+        required: false
+        type: choice
+        options: ["", "1", "2", "3"]
 
 concurrency:
   # Per event, so a merge never cancels the nightly run; superseded pull request runs stop.
@@ -29,7 +38,7 @@ jobs:
   eval:
     name: Eval Set (hit@5, faithfulness, declines)
     runs-on: ubuntu-latest
-    # 106 questions, paced for the free tiers: about an hour for a full run, plus reranks.
+    # 106 questions retrieved and up to 53 answered, paced for the free tiers, plus reranks.
     timeout-minutes: 150
     defaults:
       run:
@@ -90,11 +99,16 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+          EVAL_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PART: ${{ inputs.part }}
         id: run
         run: |
           set +e
           if [ "$RUN" = full ]; then
-            uv run docent-eval --out ../../evals/results/eval.json
+            # Each day's third in turn, counted in days since 1970 so it never skips at New Year.
+            part=${PART:-$(( $(date -u +%s) / 86400 % 3 + 1 ))}
+            echo "part=$part" >> "$GITHUB_OUTPUT"
+            uv run docent-eval --part "$part/3" --out ../../evals/results/eval.json
           else
             uv run docent-eval --answers 8 --out ../../evals/results/eval.json
           fi
@@ -142,10 +156,38 @@ jobs:
           set -o pipefail
           uv run docent-eval-compare ${{ steps.baseline.outputs.required }} \
             ../../baseline/eval.json ../../evals/results/eval.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Combine with the latest runs of the other two thirds
+        if: steps.run.outputs.measured == 'true' && env.RUN == 'full'
+        # This run's own report is kept whatever happens here.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ steps.run.outputs.part }}
+        run: |
+          reports=""
+          # Oldest first, ending with this run: where they differ, the latest retrieval counts.
+          for k in $(( PART % 3 + 1 )) $(( (PART + 1) % 3 + 1 )); do
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow eval.yml --branch main \
+              --limit 30 --json databaseId,event \
+              --jq '.[] | select(.event == "schedule" or .event == "workflow_dispatch") | .databaseId' |
+              while read -r id; do
+                if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[].name' | grep -qx "eval-part-$k"; then
+                  echo "$id"; break
+                fi
+              done)
+            if [ -n "$run" ]; then
+              gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "eval-part-$k" --dir "../../parts/$k"
+              reports="$reports ../../parts/$k/eval.json"
+            else
+              echo "No run of part $k/3 yet: the combined report leaves its answers out." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          uv run docent-eval-combine --out ../../evals/results/combined.json $reports ../../evals/results/eval.json
+          { echo; echo "### The whole set, combined"; echo; cat ../../evals/results/combined.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         # Only a run that measured is kept: pull requests compare with main's latest one.
         if: always() && steps.run.outputs.measured == 'true'
         with:
-          name: eval-${{ env.RUN }}
+          name: eval-${{ env.RUN == 'full' && format('part-{0}', steps.run.outputs.part) || 'subset' }}
           path: evals/results/
           retention-days: 90
