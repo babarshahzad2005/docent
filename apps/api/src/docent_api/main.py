@@ -1226,7 +1226,12 @@ def _api_citation(source: SourceInfo) -> ApiCitation:
     tags=["api"],
     responses={
         401: {"description": "No API Key, or a wrong or revoked one"},
-        429: {"description": "Over the key's hourly limit; `Retry-After` says when to ask again"},
+        429: {
+            "description": (
+                "Over the key's hourly limit, or all keys' daily one; `Retry-After` says when "
+                "to ask again"
+            )
+        },
         503: {"description": "The answer couldn't be finished; try again"},
     },
 )
@@ -1238,7 +1243,7 @@ async def ask_with_key(
     the app gives, as one response.
 
     Send the key as `Authorization: Bearer <key>`. Each question stands alone (no follow-ups),
-    and each key may ask 60 questions an hour.
+    and each key may ask 60 questions an hour, all keys together 200 a day (UTC).
 
         curl -X POST https://docent-api-five.vercel.app/ask \\
           -H "Authorization: Bearer $DOCENT_API_KEY" \\

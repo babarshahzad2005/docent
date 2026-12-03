@@ -170,6 +170,28 @@ def test_each_api_key_gets_so_many_questions_an_hour(
         check_api_key(conn, key)  # a refused question didn't count, but the limit still holds
 
 
+def test_all_api_keys_together_get_so_many_questions_a_day(
+    conn: Connection[DictRow], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "api_key_questions_per_hour", 2)
+    monkeypatch.setattr(get_settings(), "api_key_questions_per_day", 3)
+    first, second, third = uuid4(), uuid4(), uuid4()
+    check_api_key(conn, first)
+    check_api_key(conn, first)
+    with pytest.raises(RateLimited):
+        check_api_key(conn, first)  # over its hour: refused, so not counted towards the day
+    check_api_key(conn, second)
+
+    with pytest.raises(RateLimited) as refused:
+        check_api_key(conn, third)
+
+    assert "as many API questions as it can today" in refused.value.message
+    assert 0 < refused.value.retry_after <= 24 * 3600  # until the next UTC day
+    with pytest.raises(RateLimited) as again:
+        check_api_key(conn, third)  # the refused one didn't count either: still the day's cap
+    assert "today" in again.value.message
+
+
 def test_the_web_app_may_call_it_from_the_browser() -> None:
     client = TestClient(main.app)
     origin = get_settings().web_origins.split(",")[0]
