@@ -108,6 +108,14 @@ from docent_api.public import (
     public_collection,
     set_public,
 )
+from docent_api.ratings import (
+    AnswerNotFound,
+    AnswerStillSaving,
+    Rating,
+    Reason,
+    rate_answer,
+    rate_visitor_answer,
+)
 from docent_api.retrieval import PassageNotFound, passage_in_context
 from docent_api.scheduler import is_valid_trigger
 from docent_api.settings import get_settings
@@ -243,6 +251,10 @@ class MessageOut(BaseModel):
     """Claims removed from the answer because their Citations couldn't be verified."""
     conflict: list[ConflictVersion] | None = None
     """When the answer's Documents disagree: each version, newest first (#48)."""
+    rating: Literal["up", "down"] | None = None
+    """The User's thumbs up or down on the answer, if they gave one (#119)."""
+    rating_reason: Reason | None = None
+    """Why a thumbs-down, if they said."""
     created_at: datetime
     citations: list[CitationOut]
 
@@ -977,6 +989,29 @@ def change_conversation(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That conversation doesn’t exist.") from None
 
 
+@app.put(
+    "/messages/{message_id}/rating",
+    operation_id="rateAnswer",
+    tags=["answers"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"description": "Not one of the User's answers"},
+        409: {"description": "The answer is still being saved; try again in a moment"},
+    },
+)
+def rate(message_id: UUID, body: Rating, user: User, conn: Db) -> None:
+    """Rate one of the User's answers thumbs up or down; a thumbs-down may say why (#119).
+    Rating again replaces the earlier rating."""
+    try:
+        rate_answer(conn, user.id, message_id, body)
+    except AnswerNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That answer doesn’t exist.") from None
+    except AnswerStillSaving:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That answer is still being saved. Try again in a moment."
+        ) from None
+
+
 @app.get(
     "/conversations/{conversation_id}/export",
     operation_id="exportConversation",
@@ -1101,6 +1136,26 @@ async def ask_public(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post(
+    "/public/{collection_id}/answers/{answer_id}/rating",
+    operation_id="ratePublicAnswer",
+    tags=["public"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {
+            "description": "No such answer from this Collection, older than a day, or not saved yet"
+        }
+    },
+)
+def rate_public(collection_id: UUID, answer_id: UUID, body: Rating, conn: Db) -> None:
+    """Rate a Visitor's answer thumbs up or down, by the `answer_id` its stream ended with
+    (#119). Rating again replaces the earlier rating."""
+    try:
+        rate_visitor_answer(conn, collection_id, answer_id, body)
+    except AnswerNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That answer can’t be rated now.") from None
 
 
 @app.get(

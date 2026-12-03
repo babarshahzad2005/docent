@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 const actions = vi.hoisted(() => ({ getPublicPassage: vi.fn(), getPassage: vi.fn() }));
 vi.mock("@/app/public-actions", () => ({ getPublicPassage: actions.getPublicPassage }));
 vi.mock("@/app/passages-actions", () => ({ getPassage: actions.getPassage }));
+vi.mock("@/app/conversations-actions", () => ({ rateAnswer: vi.fn() }));
 
 import { VisitorConversation } from "./visitor-conversation";
 
@@ -155,5 +156,39 @@ describe("A Visitor on a Public Collection's page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain(wait);
+  });
+  it("rates an answer by the id its stream ended with", async () => {
+    const fetch = vi.fn().mockImplementation(async (url: string) =>
+      url.endsWith("/rating")
+        ? new Response(null, { status: 204 })
+        : sse(
+            ["start", START],
+            [
+              "done",
+              {
+                message_id: null,
+                outcome: "answered",
+                cited: [1],
+                answer: "Up to 10 days [1].",
+                verified: true,
+                removed: [],
+                answer_id: "log-1",
+              },
+            ],
+          ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(<VisitorConversation collectionId="pub-1" apiUrl="https://api.example" intro={null} />);
+
+    await userEvent.type(screen.getByLabelText("Ask a question"), "How much carries over?{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+
+    await waitFor(() =>
+      expect(fetch).toHaveBeenLastCalledWith("https://api.example/public/pub-1/answers/log-1/rating", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rating: "up", reason: null, note: null }),
+      }),
+    );
   });
 });

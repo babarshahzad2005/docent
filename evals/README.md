@@ -14,6 +14,19 @@ The first 50 date from M2. The other 56 were added for v1 (#112) to meet the PRD
 
 Answerable questions were drafted from the Documents. Every item is reviewed by the maintainer (`"reviewed": true`).
 
+### From readers' ratings
+
+Readers can rate any answer thumbs up or down (#119). Thumbs-down answers on the Demo Collection are a source of new questions, but nothing is added automatically:
+
+```bash
+uv --directory apps/api run docent-ratings list      # thumbs-down Demo answers, with reasons and notes
+uv --directory apps/api run docent-ratings promote ANSWER_ID --id ssp-agency \
+    --document govuk-statutory-sick-pay.md --contains "exact words from the passage"
+uv --directory apps/api run docent-ratings promote ANSWER_ID --id none-gym --unanswerable
+```
+
+`promote` checks that the expected words are in that Document. It then appends the question marked `"reviewed": false`, and the test suite fails until the maintainer has checked it and set `"reviewed": true`.
+
 ## The harness
 
 `uv --directory apps/api run docent-eval` runs every question through Docent's own answer path, without saving anything:

@@ -551,6 +551,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{message_id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rate
+         * @description Rate one of the User's answers thumbs up or down; a thumbs-down may say why (#119).
+         *     Rating again replaces the earlier rating.
+         */
+        put: operations["rateAnswer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/passages/{chunk_id}": {
         parameters: {
             query?: never;
@@ -629,6 +650,27 @@ export interface paths {
          *     is public count.
          */
         post: operations["askPublicCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/{collection_id}/answers/{answer_id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rate Public
+         * @description Rate a Visitor's answer thumbs up or down, by the `answer_id` its stream ended with
+         *     (#119). Rating again replaces the earlier rating.
+         */
+        post: operations["ratePublicAnswer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -984,6 +1026,10 @@ export interface components {
             id: string;
             /** Outcome */
             outcome: ("answered" | "declined" | "unverified" | "no_documents") | null;
+            /** Rating */
+            rating?: ("up" | "down") | null;
+            /** Rating Reason */
+            rating_reason?: ("incorrect" | "incomplete" | "unsupported" | "should_answer" | "other") | null;
             /** Removed */
             removed: components["schemas"]["RemovedClaim"][];
             /**
@@ -1113,6 +1159,18 @@ export interface components {
             question: string;
             /** Scope */
             scope?: string[] | null;
+        };
+        /** Rating */
+        Rating: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /** Reason */
+            reason?: ("incorrect" | "incomplete" | "unsupported" | "should_answer" | "other") | null;
         };
         /** RemovedClaim */
         RemovedClaim: {
@@ -2535,6 +2593,53 @@ export interface operations {
             };
         };
     };
+    rateAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rating"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not one of the User's answers */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The answer is still being saved; try again in a moment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getPassage: {
         parameters: {
             query?: never;
@@ -2686,6 +2791,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ratePublicAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rating"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such answer from this Collection, older than a day, or not saved yet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

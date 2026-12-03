@@ -23,7 +23,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from psycopg import Connection
 from psycopg.rows import DictRow
@@ -182,6 +182,8 @@ class Completed:
     removed: list[dict[str, str]] = field(default_factory=list)  # claims removed, and why
     # When Documents disagree: each version, newest first (conflicts.py); else None.
     conflict: list[dict[str, Any]] | None = None
+    # A Visitor's answer: its Answer Log entry, the only handle they have to rate it (#119).
+    answer_id: str | None = None
     event: str = "done"
 
 
@@ -265,6 +267,7 @@ class Turn:
     conflict: list[Version] | None = None  # when its Documents disagree
     channel: str = "app"  # where it was asked, for the Answer Log: "app", "public" or "api"
     api_key_id: UUID | None = None  # the API Key that asked (channel "api")
+    log_id: UUID = field(default_factory=uuid4)  # its Answer Log entry, once saved
 
     def says(self, text: str) -> str:
         """One of the fixed replies, worded for whoever asked: a Visitor's, or an API Key's,
@@ -427,6 +430,7 @@ async def answer(
             verified=verification is not None,
             removed=[asdict(r) for r in verification.removed] if verification else [],
             conflict=as_records(turn.conflict) if outcome == "answered" else None,
+            answer_id=str(turn.log_id) if turn.channel == "public" else None,
         )
     except Exception:
         # Anything else (a database error, say): the reader still gets an ending.
@@ -654,17 +658,18 @@ def _finish(
         conn.execute(
             """
             insert into app.answer_logs
-                (message_id, user_id, question, scope, retrieved, prompt, answer, outcome,
+                (id, message_id, user_id, question, scope, retrieved, prompt, answer, outcome,
                  model, model_version, fell_back_from, latency_ms, first_token_ms,
                  input_tokens, output_tokens, raw_answer, verification, decline_reason,
                  rewritten_question, conflict, channel, api_key_id)
-            values (%(message_id)s, %(user_id)s, %(question)s, %(scope)s, %(retrieved)s,
+            values (%(id)s, %(message_id)s, %(user_id)s, %(question)s, %(scope)s, %(retrieved)s,
                     %(prompt)s, %(answer)s, %(outcome)s, %(model)s, %(version)s,
                     %(fell_back_from)s, %(latency)s, %(first_token)s, %(input)s, %(output)s,
                     %(raw)s, %(verification)s, %(decline_reason)s, %(rewritten)s, %(conflict)s,
                     %(channel)s, %(api_key)s)
             """,
             {
+                "id": turn.log_id,
                 "message_id": turn.message_id,
                 "user_id": turn.user_id,
                 "question": turn.question,
@@ -836,10 +841,15 @@ def load_conversation(
         raise ConversationNotFound(conversation_id)
     messages = conn.execute(
         """
-        select id, role, content, status, outcome, scope, verified, removed, conflict,
-               created_at
-        from app.messages
-        where conversation_id = %s order by created_at, role  -- the question before its answer
+        select m.id, m.role, m.content, m.status, m.outcome, m.scope, m.verified, m.removed,
+               m.conflict, m.created_at, l.rating, l.rating_reason
+        from app.messages m
+        left join lateral (
+            select rating, rating_reason from app.answer_logs
+            where message_id = m.id order by created_at desc limit 1
+        ) l on true
+        where m.conversation_id = %s
+        order by m.created_at, m.role  -- the question before its answer
         """,
         (conversation_id,),
     ).fetchall()

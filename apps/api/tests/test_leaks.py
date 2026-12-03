@@ -60,6 +60,7 @@ COVERED = {
     ("PATCH", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("GET", "/conversations/{conversation_id}/export"): "test_reads",
+    ("PUT", "/messages/{message_id}/rating"): "test_nobody_else_rates_an_answer",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -92,6 +93,9 @@ COVERED = {
     ("GET", "/public/{collection_id}/passages/{chunk_id}"): (
         "test_visitors_see_a_collection_only_while_public"
     ),
+    ("POST", "/public/{collection_id}/answers/{answer_id}/rating"): (
+        "test_a_visitor_rates_only_the_answer_they_were_given"
+    ),
     ("POST", "/ask"): "test_an_api_key_asks_only_its_collection",
 }
 
@@ -111,6 +115,7 @@ class World:
     invite_a: UUID
     key_a: UUID
     alice_conversation: UUID
+    alice_answer: UUID
     removed_conversation: UUID
 
 
@@ -226,6 +231,7 @@ def world(database_url: str, conn: Connection[DictRow]) -> World:
         invite_a=invite_a,
         key_a=key_a,
         alice_conversation=UUID(str(alice[0][1]["conversation_id"])),
+        alice_answer=UUID(str(alice[0][1]["message_id"])),
         removed_conversation=UUID(str(removed[0][1]["conversation_id"])),
     )
 
@@ -726,3 +732,93 @@ def test_nobody_else_changes_a_conversation(
         assert changed.status_code == 404, kind
         assert client.delete(path).status_code == 204, kind  # "already gone", for them
     assert alices() == before
+
+
+def test_nobody_else_rates_an_answer(
+    database_url: str, conn: Connection[DictRow], world: World
+) -> None:
+    def rating() -> object:
+        row = conn.execute(
+            "select rating, rating_reason from app.answer_logs where message_id = %s",
+            (world.alice_answer,),
+        ).fetchone()
+        conn.commit()
+        return None if row is None else tuple(row.values())
+
+    path = f"/messages/{world.alice_answer}/rating"
+    for kind in ("editor", "viewer", "removed", "stranger"):
+        client = client_for(database_url, world.users[kind])
+        rated = client.put(path, json={"rating": "down", "reason": "incorrect"})
+        assert rated.status_code == 404, kind
+    assert rating() == (None, None)
+
+    owner = client_for(database_url, world.users["owner"])
+    assert owner.put(path, json={"rating": "up"}).status_code == 204
+    assert rating() == ("up", None)
+
+
+def test_a_visitor_rates_only_the_answer_they_were_given(
+    database_url: str, conn: Connection[DictRow], world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = client_for(database_url, world.users["owner"])
+    assert (
+        owner.put(f"/collections/{world.team_a}/public", json={"public": True}).status_code == 200
+    )
+    monkeypatch.setattr(main, "answer_generator", lambda: ScriptedModel(["Ten days [1].", QUOTES]))
+    visitor = visitor_client(database_url)
+    asked = visitor.post(f"/public/{world.team_a}/answers", json={"question": "Leave?"})
+    done = next(data for name, data in sse_events(asked.text) if name == "done")
+    assert isinstance(done, dict) and done["answer_id"]
+    answer = done["answer_id"]
+
+    def rating() -> object:
+        row = conn.execute(
+            "select rating, rating_reason from app.answer_logs where id = %s", (answer,)
+        ).fetchone()
+        conn.commit()
+        return None if row is None else tuple(row.values())
+
+    down = {"rating": "down", "reason": "incorrect"}
+    # Not through another Collection's link, nor an answer id that was never given out.
+    assert (
+        visitor.post(f"/public/{world.team_b}/answers/{answer}/rating", json=down).status_code
+        == 404
+    )
+    assert (
+        visitor.post(f"/public/{world.team_a}/answers/{uuid4()}/rating", json=down).status_code
+        == 404
+    )
+    # A signed-in answer's log entry can't be rated as a Visitor's.
+    alices = conn.execute(
+        "select id from app.answer_logs where message_id = %s", (world.alice_answer,)
+    ).fetchone()
+    assert alices is not None
+    assert (
+        visitor.post(f"/public/{world.team_a}/answers/{alices['id']}/rating", json=down).status_code
+        == 404
+    )
+    assert rating() == (None, None)
+
+    assert (
+        visitor.post(f"/public/{world.team_a}/answers/{answer}/rating", json=down).status_code
+        == 204
+    )
+    assert rating() == ("down", "incorrect")
+    # A day later the handle is worth nothing.
+    conn.execute(
+        "update app.answer_logs set created_at = now() - interval '2 days' where id = %s", (answer,)
+    )
+    conn.commit()
+    up = {"rating": "up"}
+    assert (
+        visitor.post(f"/public/{world.team_a}/answers/{answer}/rating", json=up).status_code == 404
+    )
+    conn.execute("update app.answer_logs set created_at = now() where id = %s", (answer,))
+    conn.commit()
+    path = f"/public/{world.team_a}/answers/{answer}/rating"
+    assert visitor.post(path, json=up).status_code == 204
+    # Once the Collection stops being public, its answers can't be rated either.
+    owner = client_for(database_url, world.users["owner"])  # signed in again after the visitor
+    stopped = owner.put(f"/collections/{world.team_a}/public", json={"public": False})
+    assert stopped.status_code == 200
+    assert visitor.post(path, json=up).status_code == 404

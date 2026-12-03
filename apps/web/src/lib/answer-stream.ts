@@ -58,6 +58,8 @@ export type AnswerEvent =
       removed: RemovedClaim[];
       /** When the answer's Documents disagree: each version, newest first. */
       conflict?: ConflictVersion[] | null;
+      /** A Visitor's answer: the id they rate it by (#119); null for a User's. */
+      answer_id?: string | null;
     }
   | { event: "error"; message: string; partial: boolean; cited: number[] };
 

@@ -13,7 +13,15 @@ import {
 } from "@/components/scope-chips";
 import { CITATION_CHIP, type CitedSource, SourceMeta, SourcePane } from "@/components/source-pane";
 import { formatDate } from "@/lib/dates";
+import {
+  type AnswerRating as AnswerRatingValue,
+  rateAnswer,
+  type RatingReason,
+} from "@/app/conversations-actions";
+import { AnswerRating } from "@/components/answer-rating";
 import { Button } from "@/components/ui/button";
+import type { Result } from "@/lib/action-result";
+import { type RatingBody, rateVisitorAnswer } from "@/lib/visitor-rating";
 import {
   type ConflictVersion,
   displayNumbers,
@@ -45,6 +53,11 @@ export type Turn = {
   conflict?: ConflictVersion[] | null;
   /** Removed sentences fading out of the streamed text, before the checked answer replaces it. */
   fading?: string[];
+  /** The User's thumbs up or down on it, if they gave one (#119). */
+  rating?: AnswerRatingValue | null;
+  ratingReason?: RatingReason | null;
+  /** A Visitor's answer: its Answer Log entry, the handle they rate it by. */
+  answerId?: string;
 };
 
 // DESIGN.md › Motion: an unsupported claim fades out over 150ms, then the line updates.
@@ -175,6 +188,7 @@ export function Conversation({
             verified: event.verified,
             removed: event.removed,
             conflict: event.conflict ?? null,
+            answerId: event.answer_id ?? undefined,
             fading: undefined,
           });
           if (fading.length === 0) {
@@ -236,6 +250,15 @@ export function Conversation({
             canRetry={!streaming}
             collections={collections}
             visitor={Boolean(visitor)}
+            rate={
+              visitor
+                ? turn.answerId
+                  ? (rating) => rateVisitorAnswer(visitor, turn.answerId as string, rating)
+                  : undefined
+                : turn.messageId
+                  ? (rating) => rateAnswer(turn.messageId as string, rating)
+                  : undefined
+            }
             onRetry={() => void ask(turn.question)}
             onOpenSource={(source, opener) => {
               openedBy.current = opener;
@@ -273,6 +296,7 @@ function TurnView({
   canRetry,
   collections,
   visitor,
+  rate,
   onRetry,
   onOpenSource,
 }: {
@@ -282,6 +306,8 @@ function TurnView({
   collections: CollectionChoice[];
   /** Asked by a Visitor: the documents are the Collection's, not theirs. */
   visitor: boolean;
+  /** Saves a rating of the answer; none until it can be rated. */
+  rate?: (rating: RatingBody) => Promise<Result<null>>;
   onRetry: () => void;
   onOpenSource: (source: CitedSource, opener: HTMLElement) => void;
 }) {
@@ -405,6 +431,15 @@ function TurnView({
           removed={turn.removed ?? []}
         />
       )}
+      {rate && !turn.error && (turn.status === "complete" || turn.status === "declined") &&
+        turn.outcome !== "no_documents" && (
+          <AnswerRating
+            rate={rate}
+            declined={turn.outcome === "declined"}
+            initial={turn.rating}
+            initialReason={turn.ratingReason}
+          />
+        )}
       {turn.error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
           <p>{turn.error}</p>
