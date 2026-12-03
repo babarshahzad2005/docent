@@ -325,8 +325,7 @@ async def start_api_turn(secret: str, question: str) -> Turn:
     Visitor's, it stands alone and only the Answer Log entry is saved, logged with the key.
 
     Raises ApiKeyNotFound for a missing, wrong, or revoked key, then RateLimited if the key
-    has asked enough this hour, or all keys today (limits.py). One short-lived connection, off
-    the event loop.
+    has asked enough this hour (limits.py). One short-lived connection, off the event loop.
     """
 
     def begin() -> Turn:
