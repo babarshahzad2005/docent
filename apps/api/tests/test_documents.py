@@ -168,8 +168,16 @@ def test_starting_an_upload_creates_an_uploading_document(
 @pytest.mark.parametrize(
     ("name", "size", "message"),
     [
-        ("slides.pptx", 100, "PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt)"),
-        ("notes", 100, "PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt)"),
+        (
+            "slides.pptx",
+            100,
+            "PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt)",
+        ),
+        (
+            "notes",
+            100,
+            "PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt)",
+        ),
         ("big.txt", 20 * 1024 * 1024 + 1, "over the 20 MB limit per file"),
         ("empty.txt", 0, "empty"),
         ("../../", 10, "needs a name"),
