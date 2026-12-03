@@ -83,6 +83,8 @@ A pull request that brings a database migration can't be measured against the li
 
 The eval reads the Demo Collection as seeded. Changes to chunking or extraction are measured only after `docent-demo seed` has run with them.
 
+The questions' vectors are kept between runs (`.cache/eval-embeddings.json`, an Actions cache), so a run embeds only questions it hasn't seen: embedding all 106 every run spent Gemini's free daily quota, which production shares. If a free tier's quota runs out anyway (embeddings, reranks, or answers), the run is reported as not measured rather than failed.
+
 Secrets: `EVAL_DATABASE_URL` (the read-only user), `GEMINI_API_KEY`, `GROQ_API_KEY`.
 
 ## Results

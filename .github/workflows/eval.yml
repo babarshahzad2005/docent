@@ -92,6 +92,16 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
         if: steps.secrets.outputs.ready == 'true'
+      - name: Restore the questions' vectors from earlier runs
+        if: steps.secrets.outputs.ready == 'true'
+        # Embedding all 106 questions every run spends the free daily quota production shares:
+        # only questions new since the last run are embedded. A cache is never changed once
+        # saved, so each run saves its own and the latest is restored.
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/eval-embeddings.json
+          key: eval-embeddings-${{ github.run_id }}
+          restore-keys: eval-embeddings-
       - name: Run the Eval Set
         if: steps.secrets.outputs.ready == 'true'
         env:
@@ -117,7 +127,7 @@ jobs:
           if [ "$code" = 4 ]; then
             # The free tier's daily quota ran out: too little was measured to compare. The
             # nightly run measures again once it resets; this run isn't kept as a baseline.
-            echo "The answer model's free quota ran out during this run, so it isn't measured. The nightly run measures again once the quota resets." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "A free tier's daily quota (answers, embeddings or reranks) ran out during this run, so it isn't measured. The next run measures again once the quota resets." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "measured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -184,6 +194,12 @@ jobs:
           done
           uv run docent-eval-combine --out ../../evals/results/combined.json $reports ../../evals/results/eval.json
           { echo; echo "### The whole set, combined"; echo; cat ../../evals/results/combined.md; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the questions' vectors for later runs
+        if: always() && hashFiles('.cache/eval-embeddings.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/eval-embeddings.json
+          key: eval-embeddings-${{ github.run_id }}
       - uses: actions/upload-artifact@v7
         # Only a run that measured is kept: pull requests compare with main's latest one.
         if: always() && steps.run.outputs.measured == 'true'
