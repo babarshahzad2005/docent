@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_FILE_BYTES, megabytes, precheck, sha256 } from "./upload-checks";
 
 describe("precheck", () => {
-  it.each(["report.pdf", "Notes.DOCX", "readme.md", "a.markdown", "plain.txt"])(
+  it.each(["report.pdf", "Notes.DOCX", "readme.md", "a.markdown", "plain.txt", "page.html", "Old.HTM"])(
     "accepts %s",
     (name) => {
       expect(precheck({ name, size: 10 })).toBeNull();
@@ -12,7 +12,7 @@ describe("precheck", () => {
 
   it("refuses other types, naming what Docent reads", () => {
     expect(precheck({ name: "slides.pptx", size: 10 })).toBe(
-      "slides.pptx can’t be added: Docent reads PDF, Word (.docx), Markdown (.md), and plain text (.txt) files.",
+      "slides.pptx can’t be added: Docent reads PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt) files.",
     );
     expect(precheck({ name: "no-extension", size: 10 })).toMatch(/can’t be added/);
   });

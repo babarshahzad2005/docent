@@ -59,7 +59,7 @@ class _Section:
 
 
 def chunk_blocks(blocks: list[Block]) -> list[Chunk]:
-    """Chunks of a parsed Document (PDF or Word), following its headings and pages."""
+    """Chunks of a parsed Document (PDF, Word or HTML), following its headings and pages."""
     sections: list[_Section] = []
     path: list[tuple[int, str]] = []
     paragraphs: list[str] = []

@@ -37,7 +37,7 @@ from docent_api.documents import (
     remove_files,
     storage_used,
 )
-from docent_api.extraction import UnreadableDocument, extract_docx, extract_pdf
+from docent_api.extraction import UnreadableDocument, extract_docx, extract_html, extract_pdf
 from docent_api.providers.base import Embedder, Purpose, RateLimited
 from docent_api.storage import FileMissing, FileStore
 
@@ -72,6 +72,7 @@ _CHUNKERS: dict[str, Callable[[bytes], list[Chunk]]] = {
     "markdown": lambda data: chunk_markdown(_decode(data)),
     "pdf": lambda data: chunk_blocks(extract_pdf(data)),
     "docx": lambda data: chunk_blocks(extract_docx(data)),
+    "html": lambda data: chunk_blocks(extract_html(data)),
 }
 
 _NO_TEXT = (

@@ -4,14 +4,14 @@
  */
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt"];
+const EXTENSIONS = [".pdf", ".docx", ".md", ".markdown", ".txt", ".html", ".htm"];
 
 /** Why the file can't be uploaded, or null if it can be. Same wording as the API. */
 export function precheck(file: Pick<File, "name" | "size">): string | null {
   const name = file.name;
   const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")).toLowerCase() : "";
   if (!EXTENSIONS.includes(extension)) {
-    return `${name} can’t be added: Docent reads PDF, Word (.docx), Markdown (.md), and plain text (.txt) files.`;
+    return `${name} can’t be added: Docent reads PDF, Word (.docx), Markdown (.md), web page (.html), and plain text (.txt) files.`;
   }
   if (file.size > MAX_FILE_BYTES) {
     return `${name} is ${megabytes(file.size)}, over the 20 MB limit per file. Split it into smaller files and upload those.`;
