@@ -2,7 +2,8 @@
 
 A Visitor's questions are counted per hour under a keyed hash of their network address, and
 all Visitors' together per day, so a public link can't use up the free model quota that
-signed-in Users share. Counting is one upsert per bucket: concurrent requests each add one,
+signed-in Users share. API Keys are limited the same way: per key per hour, and all keys
+together per day. Counting is one upsert per bucket: concurrent requests each add one,
 and none is lost.
 
 Network addresses are never stored (PRD decision log, 2026-11-15): only an HMAC of the
@@ -112,9 +113,7 @@ def check_visitor(conn: Connection[DictRow], address: str) -> None:
     refused one doesn't count (its transaction is rolled back)."""
     settings = get_settings()
     with conn.transaction():
-        conn.execute(
-            "delete from app.rate_limits where window_start < now() - %s::interval", (_KEEP,)
-        )
+        _forget_old_windows(conn)
         hits, retry_after = count(conn, visitor_bucket(address), "hour")
         if hits > settings.visitor_questions_per_hour:
             raise RateLimited(retry_after, _wait_message(retry_after))
@@ -126,12 +125,17 @@ def check_visitor(conn: Connection[DictRow], address: str) -> None:
             )
 
 
+def _forget_old_windows(conn: Connection[DictRow]) -> None:
+    conn.execute("delete from app.rate_limits where window_start < now() - %s::interval", (_KEEP,))
+
+
 def check_api_key(conn: Connection[DictRow], key_id: UUID) -> None:
     """Count a question asked with an API Key, or raise RateLimited past its hourly limit, or
     past the daily limit of all API Keys together (until the next UTC day). As for Visitors, a
     refused question doesn't count."""
     settings = get_settings()
     with conn.transaction():
+        _forget_old_windows(conn)
         hits, retry_after = count(conn, f"api-key:{key_id}", "hour")
         if hits > settings.api_key_questions_per_hour:
             raise RateLimited(
