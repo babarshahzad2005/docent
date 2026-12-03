@@ -2,7 +2,10 @@
 
 from collections import Counter
 from dataclasses import asdict
+from pathlib import Path
 from uuid import uuid4
+
+import pytest
 
 from docent_api.evaluation import (
     Result,
@@ -18,6 +21,14 @@ from docent_api.evaluation import (
 )
 from docent_api.retrieval import Passage
 from docent_api.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def _own_embedding_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Each test starts with no cached question vectors, and leaves none behind."""
+    import docent_api.evaluation as evaluation
+
+    monkeypatch.setattr(evaluation, "EMBEDDING_CACHE", tmp_path / "eval-embeddings.json")
 
 
 def test_the_eval_set_meets_the_prd_size() -> None:
@@ -364,3 +375,31 @@ def test_combined_runs_keep_the_latest_runs_errors_and_only_its_questions() -> N
 
     assert summary["errors"] == ["a"]
     assert summary["questions"] == 1
+
+
+def test_question_vectors_are_cached_so_a_second_run_embeds_nothing(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import Embeddings
+
+    sent: list[list[str]] = []
+
+    class Counting:
+        model = "embedder-1"
+
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            sent.append(list(texts))
+            return Embeddings([[float(len(t))] for t in texts], None)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(evaluation, "embedder", Counting)
+    first = asyncio.run(evaluation._embed_questions(["a", "bb"]))
+    again = asyncio.run(evaluation._embed_questions(["bb", "a", "ccc"]))
+
+    assert first == [[1.0], [2.0]]
+    assert again == [[2.0], [1.0], [3.0]]
+    assert sent == [["a", "bb"], ["ccc"]]  # only the new question is embedded
+
+    Counting.model = "embedder-2"  # another model's vectors are never reused
+    asyncio.run(evaluation._embed_questions(["a"]))
+    assert sent[-1] == ["a"]
