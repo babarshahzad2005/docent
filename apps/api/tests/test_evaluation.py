@@ -403,3 +403,29 @@ def test_question_vectors_are_cached_so_a_second_run_embeds_nothing(monkeypatch)
     Counting.model = "embedder-2"  # another model's vectors are never reused
     asyncio.run(evaluation._embed_questions(["a"]))
     assert sent[-1] == ["a"]
+
+
+def test_vectors_embedded_before_the_quota_runs_out_are_kept(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    import docent_api.evaluation as evaluation
+    from docent_api.providers.base import Embeddings, RateLimited
+
+    calls: list[int] = []
+
+    class SpentAfterOne:
+        async def embed(self, texts, purpose):  # type: ignore[no-untyped-def]
+            calls.append(len(texts))
+            if len(calls) > 1:
+                raise RateLimited("fake", "daily quota", retry_after=3600)
+            return Embeddings([[1.0] for _ in texts], None)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(evaluation, "embedder", SpentAfterOne)
+    questions = [f"q{i}" for i in range(60)]
+    with pytest.raises(RateLimited):
+        asyncio.run(evaluation._embed_questions(questions))
+
+    calls.clear()  # the quota is back
+    vectors = asyncio.run(evaluation._embed_questions(questions))
+    assert calls == [10]  # the first 50 were kept: only the rest is asked for
+    assert len(vectors) == 60

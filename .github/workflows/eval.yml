@@ -127,7 +127,7 @@ jobs:
           if [ "$code" = 4 ]; then
             # The free tier's daily quota ran out: too little was measured to compare. The
             # nightly run measures again once it resets; this run isn't kept as a baseline.
-            echo "The answer model's free quota ran out during this run, so it isn't measured. The nightly run measures again once the quota resets." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "A free tier's daily quota (answers, embeddings or reranks) ran out during this run, so it isn't measured. The next run measures again once the quota resets." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "measured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

@@ -239,22 +239,26 @@ async def _embed_questions(
         f"Question vectors: {len(questions) - len(missing)} cached, {len(missing)} to embed",
         file=sys.stderr,
     )
-    for start in range(0, len(missing), QUESTIONS_PER_EMBEDDING):
-        batch = missing[start : start + QUESTIONS_PER_EMBEDDING]
-        for attempt in range(attempts):
-            try:
-                found = (await embedder().embed(batch, Purpose.QUERY)).vectors
-                known.update(zip((_cache_key(q) for q in batch), found, strict=True))
-                break
-            except RateLimited as error:
-                wait = error.retry_after if error.retry_after is not None else 60.0
-                if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
-                    raise
-                print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
-                await asyncio.sleep(wait + 1)
-    if missing:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(known), encoding="utf-8")
+    embedded = len(known)
+    try:
+        for start in range(0, len(missing), QUESTIONS_PER_EMBEDDING):
+            batch = missing[start : start + QUESTIONS_PER_EMBEDDING]
+            for attempt in range(attempts):
+                try:
+                    found = (await embedder().embed(batch, Purpose.QUERY)).vectors
+                    known.update(zip((_cache_key(q) for q in batch), found, strict=True))
+                    break
+                except RateLimited as error:
+                    wait = error.retry_after if error.retry_after is not None else 60.0
+                    if attempt == attempts - 1 or wait > MAX_RATE_WAIT_SECONDS:
+                        raise
+                    print(f"Gemini asked for a break: waiting {wait:.0f} s", file=sys.stderr)
+                    await asyncio.sleep(wait + 1)
+    finally:
+        # Kept even when the quota runs out part way: those vectors are already paid for.
+        if len(known) > embedded:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(known), encoding="utf-8")
     return [known[key] for key in keys]
 
 
@@ -553,7 +557,8 @@ def schema_behind(conn: Connection[DictRow]) -> str | None:
 
 
 SCHEMA_BEHIND = 3  # exit code: the database lacks this code's migrations (see schema_behind)
-QUOTA_SPENT = 4  # exit code: the answer model's quota ran out, so the run measured too little
+# Exit code: a free tier's quota ran out (answers, embeddings or reranks): too little measured.
+QUOTA_SPENT = 4
 
 
 def to_answer(
