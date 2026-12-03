@@ -431,15 +431,6 @@ function TurnView({
           removed={turn.removed ?? []}
         />
       )}
-      {rate && !turn.error && (turn.status === "complete" || turn.status === "declined") &&
-        turn.outcome !== "no_documents" && (
-          <AnswerRating
-            rate={rate}
-            declined={turn.outcome === "declined"}
-            initial={turn.rating}
-            initialReason={turn.ratingReason}
-          />
-        )}
       {turn.error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
           <p>{turn.error}</p>
@@ -477,6 +468,16 @@ function TurnView({
           ))}
         </ol>
       )}
+      {/* Last, after the sources: a Decline's closest passages stay with its message. */}
+      {rate && !turn.error && (turn.status === "complete" || turn.status === "declined") &&
+        turn.outcome !== "no_documents" && (
+          <AnswerRating
+            rate={rate}
+            declined={turn.outcome === "declined"}
+            initial={turn.rating}
+            initialReason={turn.ratingReason}
+          />
+        )}
     </section>
   );
 }

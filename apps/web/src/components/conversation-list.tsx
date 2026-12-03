@@ -78,7 +78,7 @@ export function ConversationList({ recent }: { recent: ConversationSummary[] }) 
           id={searchId}
           type="search"
           autoComplete="off"
-          placeholder="Search conversations"
+          placeholder="Search"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);

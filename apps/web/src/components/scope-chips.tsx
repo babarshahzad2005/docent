@@ -45,7 +45,8 @@ export function ScopeChips({
         {chosen.map((collection) => (
           <li
             key={collection.id}
-            className="flex h-8 items-center gap-1 rounded-full bg-brand-subtle pr-1 pl-3 text-meta font-medium text-brand-subtle-text pointer-coarse:h-11"
+            // Room for the remove button only when there is one: a lone chip's name is centred.
+            className={`flex h-8 items-center gap-1 rounded-full bg-brand-subtle pl-3 text-meta font-medium text-brand-subtle-text pointer-coarse:h-11 ${chosen.length > 1 ? "pr-1" : "pr-3"}`}
           >
             {collection.name}
             {chosen.length > 1 && (
