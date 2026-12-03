@@ -17,8 +17,8 @@ by row in document order. Word has no fixed pages, so their blocks have no page 
 
 HTML pages (#114) give headings from `<h1>`-`<h6>`, paragraphs from block elements, and tables
 row by row, as for Word. What isn't the page's content is left out: scripts and styles, the
-site's navigation, header and footer (a header or footer inside an `<article>` or `<main>` is
-the article's own, and kept), forms, and anything marked hidden.
+site's navigation, header and footer (a header or footer inside an `<article>`, `<main>` or
+`<section>` is its own, often its title, and kept), forms, and anything marked hidden.
 """
 
 import codecs
@@ -29,12 +29,13 @@ import zipfile
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from itertools import pairwise
 from typing import Any
 
+import lxml.html
 import pypdfium2
 import pypdfium2.raw as pdfium_c
+from lxml import etree
 
 from docent_api.chunking import Block
 
@@ -536,8 +537,8 @@ def _table_rows(table: Any) -> Iterator[str]:
 # --- HTML -----------------------------------------------------------------------------------
 
 _NOT_HTML = (
-    "This file isn\u2019t a readable web page: it has binary content. Save the page from your "
-    "browser as \u201cWeb page, HTML only\u201d, and upload that."
+    "This file isn’t a readable web page: it has binary content. Save the page from your "
+    "browser as “Web page, HTML only”, and upload that."
 )
 _EMPTY_HTML = (
     "No text was found in this web page, outside its menus, scripts and page furniture. If "
@@ -545,6 +546,7 @@ _EMPTY_HTML = (
     "or print it to PDF, and upload that."
 )
 _CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([\w.:-]+)""", re.IGNORECASE)
+_XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>")
 # Left out with everything inside them.
 _LEFT_OUT = {
     "script",
@@ -564,143 +566,170 @@ _LEFT_OUT = {
     "object",
     "dialog",
 }
-_PAGE_FURNITURE = {"header", "footer"}  # left out, unless inside an article or main
-_CONTENT = {"article", "main"}
-# Elements that start and end a paragraph; everything else is inline.
-_BLOCK = {
-    "address",
-    "article",
-    "blockquote",
-    "body",
-    "br",
-    "caption",
-    "dd",
-    "details",
-    "div",
-    "dl",
-    "dt",
-    "figcaption",
-    "figure",
-    "footer",
-    "header",
-    "hr",
-    "html",
-    "li",
-    "main",
-    "ol",
-    "p",
-    "pre",
-    "section",
-    "summary",
-    "table",
-    "tbody",
-    "thead",
-    "tfoot",
-    "ul",
-}
-_HEADINGS = {f"h{n}": n for n in range(1, 7)}
-_VOID = {
-    "area",
-    "base",
-    "br",
-    "col",
-    "embed",
-    "hr",
+# The site's header and footer, left out unless inside one of these (as HTML's banner and
+# contentinfo roles): there they are the article's or section's own, often its title.
+_PAGE_FURNITURE = {"header", "footer"}
+_SECTIONING = {"article", "main", "section", "aside", "nav"}
+# Inline elements: leaving one out (an icon, a button) doesn't break its paragraph.
+_INLINE = {
+    "a",
+    "abbr",
+    "b",
+    "bdi",
+    "bdo",
+    "button",
+    "cite",
+    "code",
+    "data",
+    "dfn",
+    "em",
+    "i",
     "img",
     "input",
-    "link",
-    "meta",
-    "source",
-    "track",
-    "wbr",
+    "kbd",
+    "label",
+    "mark",
+    "q",
+    "s",
+    "samp",
+    "script",
+    "select",
+    "small",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "sup",
+    "svg",
+    "textarea",
+    "time",
+    "u",
+    "var",
 }
+_HEADINGS = {f"h{n}": n for n in range(1, 7)}
+_TABLE_PARTS = {"table", "thead", "tbody", "tfoot"}
 
 
 def extract_html(data: bytes) -> list[Block]:
-    """The readable text of an HTML page, as blocks with its headings."""
-    if b"\x00" in data[:4096]:
-        raise UnreadableDocument(_NOT_HTML)
-    reader = _HtmlReader()
-    reader.feed(_decode_html(data))
-    reader.close()
-    blocks = reader.finish()
+    """The readable text of an HTML page, as blocks with its headings.
+
+    The page is parsed as browsers do (lxml), so elements whose end tags HTML lets a page omit
+    (`</p>`, `</li>`, `</td>`, `</head>`) close where a browser would close them."""
+    text = _XML_DECLARATION.sub("", _decode_html(data))
+    try:
+        root = lxml.html.document_fromstring(text)
+    except (etree.ParserError, ValueError):
+        raise UnreadableDocument(_EMPTY_HTML) from None  # nothing to parse
+    blocks = _HtmlReader().read(root)
     if not any(block.heading_level is None for block in blocks):
         raise UnreadableDocument(_EMPTY_HTML)
     return blocks
 
 
 def _decode_html(data: bytes) -> str:
+    """The page's text, in the encoding a browser would choose: a byte order mark, then a
+    declared charset, then UTF-8, then Windows-1252."""
     if data.startswith(codecs.BOM_UTF8):
         return data[len(codecs.BOM_UTF8) :].decode("utf-8", errors="replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    if b"\x00" in data[:4096]:
+        raise UnreadableDocument(_NOT_HTML)
     declared = _CHARSET.search(data[:4096])
     if declared:
         try:
-            return data.decode(declared.group(1).decode("ascii"), errors="replace")
-        except LookupError:
-            pass  # an unknown charset name: guess, as below
+            name = codecs.lookup(declared.group(1).decode("ascii")).name
+        except (LookupError, UnicodeError):
+            name = ""  # not an encoding: guess, as below
+        # As browsers do: Latin-1 and ASCII mean Windows-1252, and a page whose declaration
+        # could be read as ASCII isn't UTF-16 or UTF-32, whatever it says.
+        if name in ("iso8859-1", "ascii"):
+            name = "cp1252"
+        if name and not name.startswith(("utf-16", "utf-32")):
+            try:
+                return data.decode(name, errors="replace")
+            except (LookupError, UnicodeError):
+                pass  # not a text encoding (rot13, idna): guess, as below
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         return data.decode("cp1252", errors="replace")
 
 
-class _HtmlReader(HTMLParser):
+class _HtmlReader:
+    """Walks a parsed page in document order, turning its readable parts into blocks."""
+
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
         self.blocks: list[Block] = []
         self._text: list[str] = []
         self._heading: int | None = None
-        self._skipping: list[str] = []  # the open elements being left out, innermost last
-        self._content = 0  # open <article> and <main> elements
-        self._row: list[str] | None = None  # cells of the table row being read
+        self._rows: list[list[str]] = []  # cells of the table rows being read, innermost last
+        self._pre = 0  # open <pre> elements: their line breaks are kept
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _VOID:
-            if tag in _BLOCK and not self._skipping:
-                self._end_paragraph()
-            return
-        if self._skipping:
-            if tag == self._skipping[-1]:
-                self._skipping.append(tag)  # nested inside one being left out
-            return
-        attributes = dict(attrs)
-        hidden = "hidden" in attributes or attributes.get("aria-hidden") == "true"
-        if hidden or tag in _LEFT_OUT or (tag in _PAGE_FURNITURE and not self._content):
-            self._end_paragraph()
-            self._skipping.append(tag)
-            return
-        if tag in _CONTENT:
-            self._content += 1
+    def read(self, root: Any) -> list[Block]:
+        walker = etree.iterwalk(root, events=("start", "end"))
+        left_out: set[Any] = set()
+        for event, element in walker:
+            if event == "start":
+                if self._leaves_out(element):
+                    left_out.add(element)
+                    walker.skip_subtree()
+                    if element.tag not in _INLINE:
+                        self._end_paragraph()
+                    continue
+                self._start(element.tag)
+                self._text.append(element.text or "")
+            else:
+                if element not in left_out:
+                    self._end(element.tag)
+                self._text.append(element.tail or "")
+        self._end_paragraph()
+        return self.blocks
+
+    @staticmethod
+    def _leaves_out(element: Any) -> bool:
+        tag = element.tag
+        if not isinstance(tag, str):
+            return True  # a comment or processing instruction
+        hidden = element.get("hidden")
+        if hidden is not None and hidden.lower() != "until-found":  # found-in-page text stays
+            return True
+        if (element.get("aria-hidden") or "").lower() == "true" or tag in _LEFT_OUT:
+            return True
+        return tag in _PAGE_FURNITURE and not any(
+            ancestor.tag in _SECTIONING for ancestor in element.iterancestors()
+        )
+
+    def _start(self, tag: str) -> None:
         if tag in _HEADINGS:
             self._end_paragraph()
             self._heading = _HEADINGS[tag]
         elif tag == "tr":
-            self._end_paragraph()
-            self._row = []
+            if self._rows:
+                self._end_cell()  # a table inside a cell: its rows are blocks of their own
+            else:
+                self._end_paragraph()
+            self._rows.append([])
         elif tag in ("td", "th"):
             self._end_cell()
-        elif tag in _BLOCK:
+        elif tag == "pre":
+            self._end_paragraph()
+            self._pre += 1
+        elif tag not in _INLINE:
             self._end_paragraph()
 
-    def handle_endtag(self, tag: str) -> None:
-        if self._skipping:
-            if tag == self._skipping[-1]:
-                self._skipping.pop()
-            return
-        if tag in _CONTENT and self._content:
-            self._content -= 1
-        if tag in _HEADINGS:
-            self._end_paragraph()
-        elif tag in ("td", "th"):
+    def _end(self, tag: str) -> None:
+        if tag in ("td", "th"):
             self._end_cell()
-        elif tag == "tr":
-            self._end_row()
-        elif tag in _BLOCK:
+        elif tag == "tr" and self._rows:
+            self._end_cell()
+            cells = self._rows.pop()
+            if cells:
+                self.blocks.append(Block(" | ".join(cells)))
+        elif tag == "pre":
+            self._end_pre()
+        elif tag not in _INLINE and tag not in _TABLE_PARTS:
             self._end_paragraph()
-
-    def handle_data(self, data: str) -> None:
-        if not self._skipping:
-            self._text.append(data)
 
     def _take_text(self) -> str:
         text = re.sub(r"\s+", " ", "".join(self._text)).strip()
@@ -708,26 +737,28 @@ class _HtmlReader(HTMLParser):
         return text
 
     def _end_cell(self) -> None:
-        if self._row is not None:
+        if self._rows:
             text = self._take_text()
             if text:
-                self._row.append(text)
+                self._rows[-1].append(text)
+        else:
+            self._text.append(" ")  # a cell outside any row: keep its words apart
 
-    def _end_row(self) -> None:
-        self._end_cell()
-        if self._row:
-            self.blocks.append(Block(" | ".join(self._row)))
-        self._row = None
+    def _end_pre(self) -> None:
+        raw = "".join(self._text)
+        self._text.clear()
+        self._pre -= 1
+        for line in raw.splitlines():
+            if line.strip():
+                self.blocks.append(Block(line.rstrip()))
 
     def _end_paragraph(self) -> None:
-        if self._row is not None:
+        if self._rows:
             self._text.append(" ")  # inside a table row, paragraphs join the cell's text
             return
+        if self._pre:
+            return  # a <pre>'s lines are taken as they are, when it ends
         text = self._take_text()
         if text:
             self.blocks.append(Block(text, heading_level=self._heading))
         self._heading = None
-
-    def finish(self) -> list[Block]:
-        self._end_row() if self._row is not None else self._end_paragraph()
-        return self.blocks

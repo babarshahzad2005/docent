@@ -125,3 +125,102 @@ def test_a_page_with_no_readable_text_fails_with_a_reason(page: bytes) -> None:
 def test_a_binary_file_named_html_fails_with_a_reason() -> None:
     with pytest.raises(UnreadableDocument, match="binary content"):
         extract_html(b"%PDF-1.7\x00\x01\x02 not a web page")
+
+
+def blocks_of(html: str) -> list[tuple[str, int | None]]:
+    return [(block.text, block.heading_level) for block in extract_html(html.encode())]
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        ("<html><head><title>T</title><body><h1>Hi</h1><p>text</p>", [("Hi", 1), ("text", None)]),
+        ("<p hidden>x<p>y</p><p>z</p>", [("y", None), ("z", None)]),
+        (
+            "<ul><li hidden>a<li>b<li>c</ul><p>after</p>",
+            [("b", None), ("c", None), ("after", None)],
+        ),
+        ("<div><p hidden>x</div><p>y</p>", [("y", None)]),
+        ("<p><span hidden>x</p><p>y</p>", [("y", None)]),
+    ],
+    ids=["head-not-closed", "hidden-p", "hidden-li", "hidden-p-in-div", "hidden-span"],
+)
+def test_elements_whose_end_tags_are_left_out_close_as_in_a_browser(
+    page: str, expected: list[tuple[str, int | None]]
+) -> None:
+    assert blocks_of(page) == expected
+
+
+def test_a_hidden_icon_or_button_leaves_its_heading_and_paragraph_whole() -> None:
+    page = (
+        '<h2><a aria-hidden="TRUE" href="#install"><svg><path d="M0"/></svg></a>Install</h2>'
+        '<p>Click <i class="icon" aria-hidden="true"></i> Save to <button>Copy</button>continue</p>'
+    )
+
+    assert blocks_of(page) == [("Install", 2), ("Click Save to continue", None)]
+
+
+def test_table_rows_without_end_tags_and_tables_inside_cells_read_by_row() -> None:
+    assert blocks_of("<table><tr><td>a<td>b<tr><td>c<td>d</table><p>after</p>") == [
+        ("a | b", None),
+        ("c | d", None),
+        ("after", None),
+    ]
+    assert blocks_of("<table><tr><td>a</td></table><h2>H</h2><p>b</p>") == [
+        ("a", None),
+        ("H", 2),
+        ("b", None),
+    ]
+    nested = "<table><tr><td>a<table><tr><td>in1<td>in2</table></td><td>b</td></tr></table>"
+    assert blocks_of(nested) == [("in1 | in2", None), ("a | b", None)]
+
+
+def test_a_site_header_is_left_out_but_a_sections_header_is_kept() -> None:
+    page = (
+        "<body><header><a href='/'>My blog</a></header>"
+        "<section><header><h1>Post title</h1></header><p>Body</p></section></body>"
+    )
+
+    assert blocks_of(page) == [("Post title", 1), ("Body", None)]
+
+
+def test_preformatted_text_keeps_its_lines() -> None:
+    assert blocks_of("<pre>line one\n  line two\n</pre><p>after</p>") == [
+        ("line one", None),
+        ("  line two", None),
+        ("after", None),
+    ]
+
+
+def test_found_in_page_text_is_kept() -> None:
+    page = '<details><summary>More</summary><div hidden="until-found">The detail</div></details>'
+
+    assert blocks_of(page) == [("More", None), ("The detail", None)]
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (
+            b'<meta charset="iso-8859-1"><p>' + bytes([0x93]) + b"hi" + bytes([0x94]) + b"</p>",
+            chr(0x201C) + "hi" + chr(0x201D),
+        ),
+        (b'<meta charset="us-ascii"><p>caf' + bytes([0xE9]) + b"</p>", "caf" + chr(0xE9)),
+        ('<meta charset="utf-16"><p>café</p>'.encode(), "café"),
+        ('<meta charset="idna"><p>café</p>'.encode(), "café"),
+        (b'<meta charset="rot13"><p>plain</p>', "plain"),
+        ("<p>café</p>".encode("utf-16"), "café"),
+        (b'<?xml version="1.0" encoding="utf-8"?><p>xhtml</p>', "xhtml"),
+    ],
+    ids=[
+        "latin-1-is-cp1252",
+        "ascii-is-cp1252",
+        "utf-16-declared-in-ascii",
+        "idna",
+        "rot13",
+        "utf-16-with-bom",
+        "xml-declaration",
+    ],
+)
+def test_the_encoding_is_chosen_as_a_browser_would(data: bytes, expected: str) -> None:
+    assert text_of(data) == expected
