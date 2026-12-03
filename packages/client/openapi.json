@@ -1536,7 +1536,7 @@
     },
     "/ask": {
       "post": {
-        "description": "Answer a question from the API Key's Collection, with the same cited, verified answer\nthe app gives, as one response.\n\nSend the key as `Authorization: Bearer <key>`. Each question stands alone (no follow-ups),\nand each key may ask 60 questions an hour.\n\n    curl -X POST https://docent-api-five.vercel.app/ask \\\n      -H \"Authorization: Bearer $DOCENT_API_KEY\" \\\n      -H \"Content-Type: application/json\" \\\n      -d '{\"question\": \"How much holiday do I get?\"}'",
+        "description": "Answer a question from the API Key's Collection, with the same cited, verified answer\nthe app gives, as one response.\n\nSend the key as `Authorization: Bearer <key>`. Each question stands alone (no follow-ups),\nand each key may ask 60 questions an hour, all keys together 200 a day (UTC).\n\n    curl -X POST https://docent-api-five.vercel.app/ask \\\n      -H \"Authorization: Bearer $DOCENT_API_KEY\" \\\n      -H \"Content-Type: application/json\" \\\n      -d '{\"question\": \"How much holiday do I get?\"}'",
         "operationId": "ask",
         "requestBody": {
           "content": {
@@ -1573,7 +1573,7 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Over the key's hourly limit; `Retry-After` says when to ask again"
+            "description": "Over the key's hourly limit, or all keys' daily one; `Retry-After` says when to ask again"
           },
           "503": {
             "description": "The answer couldn't be finished; try again"

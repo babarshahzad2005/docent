@@ -60,7 +60,7 @@ curl -X POST https://docent-api-five.vercel.app/ask \
 }
 ```
 
-`outcome` is `answered`, `declined` (the documents don't say; `closest` lists the nearest passages), `unverified`, or `no_documents`. A missing, wrong, or revoked key gets `401`. Each key may ask 60 questions an hour; past that, `429` with `Retry-After`. Each question stands alone. The full schema is at [/docs](https://docent-api-five.vercel.app/docs).
+`outcome` is `answered`, `declined` (the documents don't say; `closest` lists the nearest passages), `unverified`, or `no_documents`. A missing, wrong, or revoked key gets `401`. Each key may ask 60 questions an hour, and all keys together 200 a day (UTC); past either, `429` with `Retry-After`. Both are settings (`API_KEY_QUESTIONS_PER_HOUR`, `API_KEY_QUESTIONS_PER_DAY`). Each question stands alone. The full schema is at [/docs](https://docent-api-five.vercel.app/docs).
 
 ## Architecture
 

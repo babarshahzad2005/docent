@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     visitor_questions_per_hour: int = 20
     visitor_questions_per_day: int = 200
     api_key_questions_per_hour: int = 60
+    # All API Keys together (#121), so many keys can't use up the free model quota.
+    api_key_questions_per_day: int = 200
     # Keys the hash of Visitors' network addresses; derived from supabase_secret_key if unset.
     visitor_hash_key: str = ""
     # Sites whose pages may call the API from the browser: a Visitor's questions go straight
