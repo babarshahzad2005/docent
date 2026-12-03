@@ -127,15 +127,23 @@ def check_visitor(conn: Connection[DictRow], address: str) -> None:
 
 
 def check_api_key(conn: Connection[DictRow], key_id: UUID) -> None:
-    """Count a question asked with an API Key, or raise RateLimited past its hourly limit. As
-    for Visitors, a refused question doesn't count."""
+    """Count a question asked with an API Key, or raise RateLimited past its hourly limit, or
+    past the daily limit of all API Keys together (until the next UTC day). As for Visitors, a
+    refused question doesn't count."""
+    settings = get_settings()
     with conn.transaction():
         hits, retry_after = count(conn, f"api-key:{key_id}", "hour")
-        if hits > get_settings().api_key_questions_per_hour:
+        if hits > settings.api_key_questions_per_hour:
             raise RateLimited(
                 retry_after,
-                f"This API key has asked {get_settings().api_key_questions_per_hour} questions "
+                f"This API key has asked {settings.api_key_questions_per_hour} questions "
                 f"this hour. Try again in {_wait(retry_after)}.",
+            )
+        hits, retry_after = count(conn, "api-keys:all", "day")
+        if hits > settings.api_key_questions_per_day:
+            raise RateLimited(
+                retry_after,
+                "Docent has answered as many API questions as it can today. Try again tomorrow.",
             )
 
 
