@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { type ConversationSummary, searchConversations } from "@/app/conversations-actions";
 import { NavLink } from "@/components/nav-link";
-import { useNewConversations } from "@/lib/new-conversations";
+import { useConversations } from "@/lib/conversation-changes";
 import { Button } from "@/components/ui/button";
 
 const WAIT_MS = 250; // after the last keystroke, before searching
@@ -15,10 +15,8 @@ const WAIT_MS = 250; // after the last keystroke, before searching
  * title, questions and answers, on the server, so older Conversations are found too.
  */
 export function ConversationList({ recent: loaded }: { recent: ConversationSummary[] }) {
-  // Ones saved on this page since it loaded go after the pinned ones, as the API orders them.
-  const added = useNewConversations().filter((c) => !loaded.some((l) => l.id === c.id));
-  const pinned = loaded.filter((c) => c.pinned);
-  const recent = [...pinned, ...added, ...loaded.filter((c) => !c.pinned)];
+  // With what was saved, renamed, pinned or deleted on this page since it loaded.
+  const recent = useConversations(loaded);
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<ConversationSummary[] | null>(null);
   const [pending, setPending] = useState(false); // a search is on its way

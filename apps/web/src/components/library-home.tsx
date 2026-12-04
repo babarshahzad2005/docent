@@ -7,7 +7,8 @@ import { AskBox } from "@/components/ask-box";
 import { Conversation } from "@/components/conversation";
 import { ConversationHeader } from "@/components/conversation-header";
 import { type CollectionChoice, ScopeChips } from "@/components/scope-chips";
-import { announceNewConversation } from "@/lib/new-conversations";
+import { getConversationSummary } from "@/app/conversations-actions";
+import { rememberConversation } from "@/lib/conversation-changes";
 
 /**
  * A page with a question box above it; asking opens a new Conversation in its place,
@@ -25,8 +26,15 @@ export function LibraryHome({
   children: ReactNode;
 }) {
   const [question, setQuestion] = useState<string | null>(null);
-  // Once saved, the new Conversation gets its title bar, as if opened from the list.
+  // Once saved, the new Conversation gets its title bar and joins the list, as if opened
+  // from it: with its title as the server made it (long questions are shortened).
   const [saved, setSaved] = useState<{ id: string; title: string } | null>(null);
+  const showSaved = async (id: string) => {
+    const result = await getConversationSummary(id).catch(() => null);
+    if (!result?.ok) return; // the address still works: a reload shows it all
+    rememberConversation(result.value, true);
+    setSaved((current) => current ?? { id, title: result.value.title });
+  };
   const [scope, setScope] = useState(defaultScope);
   const pathname = usePathname();
 
@@ -54,17 +62,7 @@ export function LibraryHome({
           startQuestion={question}
           scope={scope}
           collections={collections}
-          onSaved={(id) => {
-            // Titled as the API titles it: the first question, its spacing tidied.
-            const title = question.trim().split(/\s+/).join(" ");
-            setSaved({ id, title });
-            announceNewConversation({
-              id,
-              title,
-              pinned: false,
-              updated_at: new Date().toISOString(),
-            });
-          }}
+          onSaved={(id) => void showSaved(id)}
         />
       </>
     );

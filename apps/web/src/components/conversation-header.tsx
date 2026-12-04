@@ -19,6 +19,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { forgetConversation, rememberConversation } from "@/lib/conversation-changes";
 import { download, fileName } from "@/lib/download";
 
 const CONNECTION = "Can’t reach the server. Check your connection and try again.";
@@ -58,7 +59,8 @@ export function ConversationHeader({
     setAnnouncement(
       result.value.pinned ? "Pinned to the top of your conversations." : "Unpinned.",
     );
-    router.refresh();
+    // The list updates in place: refreshing the page could lose an answer still arriving.
+    rememberConversation(result.value);
   };
 
   const exportMarkdown = async () => {
@@ -86,7 +88,7 @@ export function ConversationHeader({
             setTitle(result.value.title);
             setRenaming(false);
             setAnnouncement(`Renamed to ${result.value.title}.`);
-            router.refresh();
+            rememberConversation(result.value);
             requestAnimationFrame(() => renameButton.current?.focus());
             return null;
           }}
@@ -142,6 +144,7 @@ export function ConversationHeader({
                 const result = await deleteConversation(conversationId).catch(() => null);
                 if (!result) return CONNECTION;
                 if (!result.ok) return result.message;
+                forgetConversation(conversationId);
                 router.push("/");
                 router.refresh();
                 return null;

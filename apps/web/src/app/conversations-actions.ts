@@ -26,6 +26,23 @@ export async function updateConversation(
   return { ok: false, message: detail(error) ?? problem(response.status) };
 }
 
+/** The User's Conversation as listed: its title as the server made it, and whether pinned. */
+export async function getConversationSummary(
+  conversationId: string,
+): Promise<Result<ConversationSummary>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const { data, error, response } = await caller.api.GET("/conversations/{conversation_id}", {
+    headers: caller.headers,
+    params: { path: { conversation_id: conversationId } },
+  });
+  if (data) {
+    const { id, title, pinned, created_at } = data;
+    return { ok: true, value: { id, title, pinned, updated_at: created_at } };
+  }
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}
+
 /** Delete the User's Conversation and its answers. */
 export async function deleteConversation(conversationId: string): Promise<Result<null>> {
   const caller = await apiAsUser();

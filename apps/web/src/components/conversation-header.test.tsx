@@ -44,7 +44,7 @@ describe("A conversation's title bar", () => {
 
     expect(actions.updateConversation).toHaveBeenCalledWith("c1", { title: "Chess" });
     expect(screen.getByText("Chess")).toBeTruthy();
-    expect(router.refresh).toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled(); // the list updates in place
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Chess" })),
     );
