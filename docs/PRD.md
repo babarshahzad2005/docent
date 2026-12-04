@@ -76,7 +76,7 @@ A browser-based chat grounded in uploaded documents. Detailed behavior lives in 
 
 The core loop, in seven pieces:
 
-1. **Upload** files into a collection; each file shows live status (queued → parsing → embedding → indexed / failed).
+1. **Upload** files into a collection; each file shows live status (queued → parsing → embedding → indexed / failed), or "Paused" with the time it resumes while the free embedding quota is spent.
 2. **Index** in the background: structure-aware chunks with file, page, and heading metadata.
 3. **Ask** a question scoped to one or more collections.
 4. **Retrieve** with hybrid search (vector + keyword, merged), filtered by permissions inside the query.

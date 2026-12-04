@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -16,6 +17,7 @@ from docent_api.auth import AuthUser, current_user
 from docent_api.db import get_connection
 from docent_api.documents import (
     MAX_FILE_BYTES,
+    PAUSE_SHOWN_AFTER_MINUTES,
     DocumentNotFound,
     DuplicateDocument,
     NotAllowed,
@@ -432,6 +434,35 @@ def test_a_long_rate_limit_pauses_the_document_for_a_later_batch(
     conn.commit()
     run_batch(conn, store, embedder, seconds=240)
     assert status(conn, document_id) == ("indexed", None)
+
+
+def test_a_document_paused_for_the_daily_quota_says_when_it_resumes(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    paused = upload(conn, store, user, "policy.md", POLICY)
+    embedder, clock = FakeEmbedder(), Clock()
+    embedder.limits = [7 * 3600.0]  # the daily quota resets in 7 hours
+    run_batch(conn, store, embedder, seconds=240, clock=clock, sleep=clock.sleep)
+    waiting = upload(conn, store, user, "other.md", b"A different policy.")
+    embedder.limits = [600.0]  # a per-minute limit, waited out in a later batch
+    run_batch(conn, store, embedder, seconds=240, clock=clock, sleep=clock.sleep)
+
+    listed = {d.id: d for d in list_documents(conn, user.id)}
+
+    resumes_at = listed[paused].resumes_at
+    assert resumes_at is not None
+    left = (resumes_at - datetime.now(UTC)).total_seconds()
+    assert 7 * 3600 - 60 < left < 7 * 3600 + 60
+    assert listed[waiting].status == "embedding" and listed[waiting].resumes_at is None
+
+    conn.execute("update app.documents set locked_until = null where id = %s", (paused,))
+    assert {d.id: d for d in list_documents(conn, user.id)}[paused].resumes_at is None
+    conn.rollback()
+
+
+def test_only_a_quota_pause_waits_long_enough_to_be_shown() -> None:
+    longest_retry = max(backoff_seconds(n) for n in range(1, MAX_ATTEMPTS))
+    assert max(ingestion.LEASE_SECONDS, longest_retry) < PAUSE_SHOWN_AFTER_MINUTES * 60
 
 
 def test_two_batches_never_claim_the_same_document(

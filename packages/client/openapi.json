@@ -521,6 +521,18 @@
               }
             ]
           },
+          "resumes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumes At"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"
@@ -584,6 +596,7 @@
           "status",
           "failure_reason",
           "can_retry",
+          "resumes_at",
           "source_url",
           "source_credit",
           "source_licence_url",
@@ -1288,6 +1301,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "resumes_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumes At"
           },
           "status": {
             "enum": [
