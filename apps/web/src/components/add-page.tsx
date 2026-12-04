@@ -97,7 +97,7 @@ function PageForm({
         }
       }}
     >
-      <span className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
+      <span className="flex min-w-0 flex-1 basis-72 flex-col gap-1 text-left">
         <label htmlFor={inputId} className="text-meta text-muted-foreground">
           Web page address
         </label>
@@ -123,14 +123,17 @@ function PageForm({
           className="h-9 rounded-md border border-border-strong bg-background px-2 text-foreground pointer-coarse:h-11"
         />
       </span>
-      <Button type="submit" size="sm" disabled={adding || !url.trim()}>
-        {adding ? "Fetching…" : "Add page"}
-      </Button>
-      <Button type="button" variant="ghost" size="sm" disabled={adding} onClick={onCancel}>
-        Cancel
-      </Button>
+      {/* Kept together, so on a narrow row Cancel never wraps away from Add page. */}
+      <span className="flex gap-2">
+        <Button type="submit" size="sm" disabled={adding || !url.trim()}>
+          {adding ? "Fetching…" : "Add page"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" disabled={adding} onClick={onCancel}>
+          Cancel
+        </Button>
+      </span>
       {problem && (
-        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left">
           <p
             id={problemId}
             role="alert"
