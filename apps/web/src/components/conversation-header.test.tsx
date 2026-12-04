@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const files = vi.hoisted(() => ({ download: vi.fn(), fileName: (t: string) => t.toLowerCase() }));
 vi.mock("@/lib/download", () => files);
 
+import { resetConversationChanges } from "@/lib/conversation-changes";
+
 import { ConversationHeader } from "./conversation-header";
 
 const summary = (overrides: object = {}) => ({
@@ -26,7 +28,10 @@ const summary = (overrides: object = {}) => ({
 });
 
 beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetConversationChanges(); // a rename is remembered for the page
+});
 
 describe("A conversation's title bar", () => {
   it("renames the conversation, and focus returns to Rename", async () => {
@@ -44,7 +49,7 @@ describe("A conversation's title bar", () => {
 
     expect(actions.updateConversation).toHaveBeenCalledWith("c1", { title: "Chess" });
     expect(screen.getByText("Chess")).toBeTruthy();
-    expect(router.refresh).toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled(); // the list updates in place
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Chess" })),
     );

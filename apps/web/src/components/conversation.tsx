@@ -78,6 +78,7 @@ export function Conversation({
   collections = [],
   visitor,
   intro,
+  onSaved,
 }: {
   conversationId: string | null;
   initialTurns: Turn[];
@@ -93,6 +94,8 @@ export function Conversation({
   visitor?: { collectionId: string; apiUrl: string };
   /** Shown above the questions: a Public Collection's page heading. */
   intro?: ReactNode;
+  /** A new Conversation was saved, once its first answer has finished (or failed). */
+  onSaved?: (conversationId: string) => void;
 }) {
   const [scope, setScope] = useState(() => usableScope(initialScope, collections));
   const [turns, setTurns] = useState(initialTurns);
@@ -126,6 +129,7 @@ export function Conversation({
     ]);
     setAnnouncement("");
     answerSoFar.current = "";
+    let saved: string | null = null;
     try {
       const response = await fetch(
         visitor
@@ -156,6 +160,7 @@ export function Conversation({
         if (event.event === "start") {
           if (conversationId.current === null && event.conversation_id) {
             conversationId.current = event.conversation_id;
+            saved = event.conversation_id;
             // The Conversation now exists: give it its own address without reloading.
             // (Pushed, so Back returns to the Library.)
             window.history.pushState(null, "", `/conversations/${event.conversation_id}`);
@@ -227,6 +232,7 @@ export function Conversation({
       }));
     } finally {
       asking.current = false;
+      if (saved) onSaved?.(saved);
     }
   }
 

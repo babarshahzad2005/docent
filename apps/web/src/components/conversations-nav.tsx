@@ -24,7 +24,6 @@ const recentConversations = cache(async () => {
 
 /** The User's recent Conversations, pinned ones first, to find, reopen and continue. */
 export async function ConversationsNav() {
-  const conversations = await recentConversations();
-  if (conversations.length === 0) return null;
-  return <ConversationList recent={conversations} />;
+  // Rendered even when empty: a Conversation saved on this page joins the list.
+  return <ConversationList recent={await recentConversations()} />;
 }
