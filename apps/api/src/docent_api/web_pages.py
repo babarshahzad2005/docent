@@ -12,9 +12,11 @@ import ipaddress
 import socket
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as LookupTimedOut
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpcore2
 
@@ -24,7 +26,8 @@ MAX_REDIRECTS = 5
 PORTS = {"http": 80, "https": 443}
 _PAGE_TYPES = ("text/html", "application/xhtml+xml")
 _HEADERS = [
-    (b"User-Agent", b"Mozilla/5.0 (compatible; Docent/1.0)"),
+    # Sites such as Wikipedia refuse fetchers that don't say what they are and where they're from.
+    (b"User-Agent", b"Docent/1.0 (+https://docent-tan.vercel.app)"),
     (b"Accept", b"text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"),
 ]
 
@@ -42,28 +45,47 @@ class FetchedPage:
     charset: str | None  # as the server declared it
 
 
+_LOOKUPS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-dns")
+_LOOKUP_SECONDS = 5.0
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
 def resolve(host: str, port: int) -> list[str]:
-    """Every address the host name resolves to."""
+    """Every address the host name resolves to, within a few seconds."""
+    lookup = _LOOKUPS.submit(socket.getaddrinfo, host, port, type=socket.SOCK_STREAM)
     try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError):
+        infos = lookup.result(timeout=_LOOKUP_SECONDS)
+    except (socket.gaierror, UnicodeError, LookupTimedOut):
         raise PageUnavailable(f"{host} couldn’t be found. Check the address.") from None
     return [str(info[4][0]) for info in infos]
 
 
 def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%", 1)[0])
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        # IPv4 addresses written as IPv6 ones are judged as the IPv4 address they carry.
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64 or (ip in _IPV4_COMPATIBLE and int(ip) > 1):
+            ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return ip.is_global and not ip.is_multicast
 
 
 class _PublicOnly(httpcore2.NetworkBackend):
     """Connects only to public addresses: the ones it checked, never a second lookup's."""
 
-    def __init__(self, resolver: Resolver, inner: httpcore2.NetworkBackend) -> None:
+    def __init__(
+        self,
+        resolver: Resolver,
+        inner: httpcore2.NetworkBackend,
+        deadline: float,
+        clock: Callable[[], float],
+    ) -> None:
         self._resolve = resolver
         self._inner = inner
+        self._deadline = deadline
+        self._clock = clock
 
     def connect_tcp(
         self,
@@ -74,17 +96,53 @@ class _PublicOnly(httpcore2.NetworkBackend):
         socket_options: Iterable[Any] | None = None,
     ) -> httpcore2.NetworkStream:
         addresses = list(self._resolve(host, port))
-        if not addresses or not all(is_public(address) for address in addresses):
+        if not addresses:
+            raise PageUnavailable(f"{host} couldn’t be found. Check the address.")
+        if not all(is_public(address) for address in addresses):
             raise PageUnavailable(
                 f"{host} is on a private network. Docent can only add pages anyone can open."
             )
-        return self._inner.connect_tcp(addresses[0], port, timeout, local_address, socket_options)
+        stream = self._inner.connect_tcp(addresses[0], port, timeout, local_address, socket_options)
+        return _Deadline(stream, self._deadline, self._clock)
 
     def connect_unix_socket(self, *args: Any, **kwargs: Any) -> httpcore2.NetworkStream:
         raise PageUnavailable("Docent can only add pages from web addresses.")
 
     def sleep(self, seconds: float) -> None:
         self._inner.sleep(seconds)
+
+
+class _Deadline(httpcore2.NetworkStream):
+    """A connection that gives up at the fetch's deadline, however slowly the server trickles
+    its headers or page: each read and write waits only for the time that is left."""
+
+    def __init__(
+        self, stream: httpcore2.NetworkStream, deadline: float, clock: Callable[[], float]
+    ) -> None:
+        self._stream = stream
+        self._deadline = deadline
+        self._clock = clock
+
+    def _left(self, timeout: float | None) -> float:
+        left = self._deadline - self._clock()
+        if left <= 0:
+            raise httpcore2.ReadTimeout("The page took too long.")
+        return left if timeout is None else min(timeout, left)
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return self._stream.read(max_bytes, self._left(timeout))
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        self._stream.write(buffer, self._left(timeout))
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def start_tls(self, *args: Any, **kwargs: Any) -> httpcore2.NetworkStream:
+        return _Deadline(self._stream.start_tls(*args, **kwargs), self._deadline, self._clock)
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
 
 
 def check_address(url: str) -> str:
@@ -105,7 +163,21 @@ def check_address(url: str) -> str:
         raise PageUnavailable("That isn’t a web address. Check it and paste it again.") from None
     if port is not None and port != PORTS[parts.scheme]:
         raise PageUnavailable("Docent only adds pages from standard web addresses (no port).")
-    return parts._replace(fragment="").geturl()
+    # As a browser sends it: the host name in IDNA, the rest percent-encoded.
+    try:
+        host = parts.hostname.encode("idna").decode("ascii")
+    except UnicodeError:
+        raise PageUnavailable("That isn’t a web address. Check it and paste it again.") from None
+    if ":" in host:
+        host = f"[{host}]"  # an IPv6 address
+    netloc = host if port is None else f"{host}:{port}"
+    safe = "/%:@!$&'()*+,;=-._~?"
+    return parts._replace(
+        netloc=netloc,
+        path=quote(parts.path, safe=safe),
+        query=quote(parts.query, safe=safe),
+        fragment="",
+    ).geturl()
 
 
 def fetch_page(
@@ -116,10 +188,17 @@ def fetch_page(
 ) -> FetchedPage:
     """Fetch the page at `url`, following up to 5 redirects, within the size and time limits."""
     deadline = clock() + FETCH_SECONDS
-    backend = _PublicOnly(resolver, network or httpcore2.SyncBackend())
+    backend = _PublicOnly(resolver, network or httpcore2.SyncBackend(), deadline, clock)
     with httpcore2.ConnectionPool(network_backend=backend, retries=0) as pool:
-        for _ in range(MAX_REDIRECTS + 1):
-            url = check_address(url)
+        for hop in range(MAX_REDIRECTS + 1):
+            try:
+                url = check_address(url)
+            except PageUnavailable:
+                if hop == 0:
+                    raise
+                raise PageUnavailable(
+                    "That page sends visitors somewhere Docent can’t follow."
+                ) from None
             host = urlsplit(url).hostname or ""
             left = max(deadline - clock(), 0.1)
             timeout = {"connect": left, "read": left, "write": left, "pool": left}
@@ -172,7 +251,11 @@ def _read(chunks: Iterable[bytes], deadline: float, clock: Callable[[], float]) 
 def _header(headers: list[tuple[bytes, bytes]], name: bytes) -> str | None:
     for key, value in headers:
         if key.lower() == name:
-            return value.decode("latin-1")
+            # UTF-8 where it is (a Location with raw non-ASCII characters), else Latin-1.
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                return value.decode("latin-1")
     return None
 
 

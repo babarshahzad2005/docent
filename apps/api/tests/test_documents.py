@@ -1680,7 +1680,7 @@ def test_the_same_page_twice_is_flagged_unless_both_are_kept(
     add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
     conn.commit()
 
-    with pytest.raises(DuplicateDocument):
+    with pytest.raises(DuplicateDocument, match="Add it anyway to keep both"):
         add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
     add_page(conn, store, user.id, personal(conn, user), URL, allow_duplicate=True, fetch=web)
 
@@ -1724,3 +1724,15 @@ def test_the_page_endpoint_adds_a_page_or_explains_why_not(
     assert (added.json()["name"], added.json()["source_url"]) == ("Opening hours | Example", URL)
     assert refused.status_code == 400
     assert refused.json()["detail"] == "example.org has no page at that address."
+
+
+def test_fetching_an_unchanged_page_again_says_so(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    web = FakeWeb({URL: HOURS})
+    first = add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
+    conn.commit()
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+
+    with pytest.raises(UploadRejected, match="hasn’t changed since Docent last fetched it"):
+        add_page(conn, store, user.id, personal(conn, user), URL, replaces=first.id, fetch=web)

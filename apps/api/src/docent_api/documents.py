@@ -236,8 +236,8 @@ def add_page(
     Document: replacing a page with its own address again refreshes it.
     """
     _require_editor(conn, user_id, collection_id)
-    if replaces is not None:
-        _editable(conn, user_id, replaces)  # before fetching anything
+    current = _editable(conn, user_id, replaces) if replaces is not None else None
+    conn.commit()  # no transaction is held open while the page arrives
     try:
         page = (fetch or fetch_page)(url)
     except PageUnavailable as unavailable:
@@ -255,7 +255,19 @@ def add_page(
     parts = urlsplit(page.url)
     name = clean_name(html_title(data) or f"{parts.hostname}{parts.path}".rstrip("/"))
     sha256 = hashlib.sha256(data).hexdigest()
-    _check_room(conn, user_id, collection_id, name, len(data), sha256, allow_duplicate, replaces)
+    if current is not None and current["content_hash"] == sha256:
+        raise UploadRejected(f"{current['name']} hasn’t changed since Docent last fetched it.")
+    _check_room(
+        conn,
+        user_id,
+        collection_id,
+        name,
+        len(data),
+        sha256,
+        allow_duplicate,
+        replaces,
+        keep_both="Add it anyway to keep both.",
+    )
 
     document_id = uuid4()
     path = f"{collection_id}/{document_id}.html"
@@ -275,9 +287,11 @@ def add_page(
     except errors.UniqueViolation as error:  # another replacement started meanwhile
         raise UploadRejected(f"{name}: this document is already being replaced.") from error
     assert row is not None
-    # Stored after the row exists: if storing fails, the unfinished Document is cleaned up
-    # like any upload that never arrived (ingestion.py).
-    store.upload(path, data)
+    try:
+        store.upload(path, data)
+    except StorageError:
+        conn.rollback()  # no Document is left waiting for a file that never arrived
+        raise
     queued = _queue(conn, document_id, "uploading", reset_attempts=False)
     return queued or DocumentSummary.model_validate(row)
 
@@ -291,6 +305,7 @@ def _check_room(
     sha256: str | None,
     allow_duplicate: bool,
     replaces: UUID | None,
+    keep_both: str = "Upload it anyway to keep both.",
 ) -> None:
     """The checks every new file or page passes: what it replaces can be replaced, it fits in
     the User's 100 MB, and the Collection doesn't have it already (unless they keep both)."""
@@ -320,7 +335,7 @@ def _check_room(
         if existing is not None:
             raise DuplicateDocument(
                 f"{name} is already in the {existing['collection']} collection as "
-                f"{existing['name']}. Upload it anyway to keep both."
+                f"{existing['name']}. {keep_both}"
             )
 
 

@@ -166,3 +166,64 @@ def test_other_addresses_are_refused(url: str, reason: str) -> None:
 )
 def test_only_public_addresses_count_as_public(address: str, public: bool) -> None:
     assert is_public(address) is public
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://bücher.de/café?q=ä b", "https://xn--bcher-kva.de/caf%C3%A9?q=%C3%A4%20b"),
+        ("https://[2606:4700::1111]/a", "https://[2606:4700::1111]/a"),
+    ],
+)
+def test_addresses_are_sent_as_a_browser_sends_them(url: str, expected: str) -> None:
+    assert check_address(url) == expected
+
+
+@pytest.mark.parametrize("address", ["64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "::7f00:1"])
+def test_ipv4_addresses_written_as_ipv6_are_judged_as_ipv4(address: str) -> None:
+    assert not is_public(address)
+
+
+def test_a_redirect_somewhere_docent_cant_follow_says_so() -> None:
+    server = Server(response("302 Found", {"Location": "ftp://example.org/file"}))
+
+    with pytest.raises(PageUnavailable, match="somewhere Docent can’t follow"):
+        fetch_page("http://example.org/", resolver, server)
+
+
+def test_a_host_with_no_addresses_isnt_found() -> None:
+    with pytest.raises(PageUnavailable, match="couldn’t be found"):
+        fetch_page("http://unknown.example.org/", resolver, Server(OK))
+
+
+class Trickle(httpcore2.NetworkStream):
+    """Sends a byte at a time, each after a pause: headers that never finish arriving."""
+
+    def __init__(self, clock: list[float]) -> None:
+        self.clock = clock
+        self.timeouts: list[float | None] = []
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        self.timeouts.append(timeout)
+        self.clock[0] += 4.0
+        return b"H"
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_server_trickling_its_answer_is_given_up_on_at_the_deadline() -> None:
+    now = [0.0]
+    stream = Trickle(now)
+
+    class Slow(Server):
+        def connect_tcp(self, *args: Any, **kwargs: Any) -> httpcore2.NetworkStream:
+            return stream
+
+    with pytest.raises(PageUnavailable, match="took too long"):
+        fetch_page("http://example.org/", resolver, Slow(), clock=lambda: now[0])
+    assert len(stream.timeouts) <= 3  # 10 seconds, 4 seconds a byte
+    assert all(t is not None and t <= 10 for t in stream.timeouts)
