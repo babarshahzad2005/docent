@@ -77,6 +77,7 @@ describe("A conversation's title bar", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Delete Chess" }));
     expect(screen.getByText(/can’t be undone/)).toBeTruthy();
+    expect(screen.getByText("Delete “Chess”?")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Delete conversation" }));
 
     expect(actions.deleteConversation).toHaveBeenCalledWith("c1");

@@ -259,7 +259,8 @@ function DeleteConversation({
         Delete
       </AlertDialogTrigger>
       <AlertDialogContent>
-        <AlertDialogTitle>Delete {title}?</AlertDialogTitle>
+        {/* Titles are often questions: quoted, their own "?" doesn't double up with this one. */}
+        <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
         <AlertDialogDescription>
           Its questions and answers are deleted. This can’t be undone.
         </AlertDialogDescription>
