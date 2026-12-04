@@ -14,3 +14,4 @@ Include steps to reproduce and the impact you observed. You can expect an initia
 - Bypassing authentication, roles, rate limits, or public-link expiry
 - Prompt injection that causes actions or data disclosure beyond the asked collection
 - Exposure of API keys or other secrets
+- Making the server fetch anything but a public web page when adding a page by its address (requests into its own network)

@@ -14,7 +14,7 @@ Keyword search misses anything not phrased exactly right, and general-purpose ch
 
 ## Features (planned for v1)
 
-- Upload PDF, DOCX, Markdown, TXT, and web pages; background indexing with live status
+- Upload PDF, DOCX, Markdown, TXT, and web pages, or add a web page by pasting its address; background indexing with live status
 - Hybrid retrieval (vector + keyword) with reranking
 - Streaming answers with inline citations that open the exact passage
 - Citation verification: claims that can't be tied to a source are removed

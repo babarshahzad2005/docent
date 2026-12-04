@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatDate, formatLocalTime } from "@/lib/dates";
 
 import {
+  addPage,
   deleteDocument,
   moveDocument,
   type DocumentSummary,
@@ -24,6 +25,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { AddPage } from "@/components/add-page";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { precheck, sha256 } from "@/lib/upload-checks";
@@ -139,6 +141,9 @@ export function LibraryDocuments({
   const [announcement, setAnnouncement] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const pageButton = useRef<HTMLButtonElement>(null);
+  // Where focus goes once the first Document swaps the empty state for the list.
+  const firstFrom = useRef<"upload" | "page">("upload");
   const previous = useRef(
     new Map(initialDocuments.map((d) => [d.id, d.status])),
   );
@@ -255,7 +260,7 @@ export function LibraryDocuments({
   useEffect(() => {
     if (wasEmpty.current && documents.length > 0) {
       wasEmpty.current = false;
-      button.current?.focus();
+      (firstFrom.current === "page" ? pageButton : button).current?.focus();
     }
   }, [documents.length]);
 
@@ -461,6 +466,24 @@ export function LibraryDocuments({
     }
   }
 
+  /** Fetch a page added by its address again, as a new version; resolves to whether it was. */
+  async function fetchAgain(document: DocumentSummary): Promise<boolean> {
+    const fetched = await addPage(collection.id, document.source_url ?? "", {
+      replaces: document.id,
+    }).catch(() => null);
+    if (!fetched?.ok) {
+      setErrors([
+        fetched?.message ??
+          `${document.name} couldn’t be fetched again. Check your connection and try again.`,
+      ]);
+      return false;
+    }
+    const { id, name, status, failure_reason, can_retry, resumes_at } = fetched.value;
+    const replacement = { id, name, status, failure_reason, can_retry, resumes_at };
+    setDocuments((current) => current.map((d) => (d.id === document.id ? { ...d, replacement } : d)));
+    return true;
+  }
+
   const picker = (
     <>
       <input
@@ -482,6 +505,16 @@ export function LibraryDocuments({
         Upload documents
       </Button>
     </>
+  );
+  const pageAdder = (
+    <AddPage
+      collectionId={collection.id}
+      button={pageButton}
+      onAdded={(document) => {
+        firstFrom.current = "page";
+        setDocuments((current) => [document, ...current]);
+      }}
+    />
   );
 
   const messages = (
@@ -644,9 +677,13 @@ export function LibraryDocuments({
           Docent answers questions only from documents you add. Upload PDFs,
           Word documents, Markdown, web pages (.html), or plain text to{" "}
           {personal ? `your ${collection.name} collection` : "this collection"}{" "}
-          to get started. You can choose several at once, or drop them here.
+          to get started. You can choose several at once, or drop them here, or
+          add a web page by its address.
         </p>
-        <div className="mt-2">{picker}</div>
+        <div className="mt-2 flex w-full flex-wrap justify-center gap-2">
+          {picker}
+          {pageAdder}
+        </div>
         {/* Full width, so sharing has room; its buttons centred like the rest. */}
         {settings && (
           <div className="w-full [&_[data-settings-row]]:justify-center">{settings}</div>
@@ -683,7 +720,11 @@ export function LibraryDocuments({
           </p>
           {settings && <div className="-ml-2">{settings}</div>}
         </div>
-        {picker}
+        {/* Grows, so the page form opening here gets the room left, or a row of its own. */}
+        <div className="flex grow flex-wrap items-end justify-end gap-2">
+          {picker}
+          {pageAdder}
+        </div>
       </div>
       {messages}
       {progress}
@@ -721,6 +762,12 @@ export function LibraryDocuments({
                 document.replacement.status === "failed")
             }
             onReplace={(file) => void uploadOne(file, { replaces: document })}
+            onFetchAgain={
+              // Pages added by their address; Documents Docent provides are credited instead.
+              document.source_url && !document.source_credit
+                ? () => fetchAgain(document)
+                : undefined
+            }
             onCancelReplacement={async () => {
               const replacement = document.replacement;
               if (!replacement) return;
@@ -848,6 +895,7 @@ function DocumentRow({
   onDate,
   canReplace,
   onReplace,
+  onFetchAgain,
   onCancelReplacement,
   onRetryReplacement,
   moveTargets = [],
@@ -863,6 +911,9 @@ function DocumentRow({
   /** Whether the User may give the Document new content (GLOSSARY: Replace). */
   canReplace: boolean;
   onReplace: (file: File) => void;
+  /** For a page added by its address: fetch it again, as a new version (#115). Resolves
+   * to whether it was. */
+  onFetchAgain?: () => Promise<boolean>;
   onCancelReplacement: () => Promise<void>;
   onRetryReplacement: () => Promise<void>;
   /** Where focus goes once the Document (and so its row) is gone. */
@@ -908,8 +959,11 @@ function DocumentRow({
                 target="_blank"
                 className="text-brand underline underline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:hover:text-brand-strong"
               >
-                Source{" "}
-                <span className="sr-only">of {document.name} (opens in a new tab)</span>
+                {/* A page added by its address shows which page it is; credited ones say Source. */}
+                {document.source_credit ? "Source" : shortAddress(document.source_url)}{" "}
+                <span className="sr-only">
+                  {document.source_credit ? `of ${document.name} ` : ""}(opens in a new tab)
+                </span>
               </a>
               {document.source_licence_url && (
                 <a
@@ -952,6 +1006,15 @@ function DocumentRow({
           </span>
         )}
         <span className="flex items-center gap-1">
+          {canReplace && onFetchAgain && (
+            <FetchAgain
+              name={document.name}
+              onFetch={async () => {
+                // Its button goes with the replacement it starts: focus moves to the row.
+                if (await onFetchAgain()) row.current?.focus();
+              }}
+            />
+          )}
           {canReplace && (
             <ReplaceDocument
               name={document.name}
@@ -1052,6 +1115,37 @@ function ReplaceDocument({
         Replace
       </Button>
     </>
+  );
+}
+
+/** "gov.uk/holiday-entitlement-rights": an address as people read it, without its scheme. */
+function shortAddress(url: string): string {
+  try {
+    const { hostname, pathname } = new URL(url);
+    const short = `${hostname.replace(/^www\./, "")}${pathname === "/" ? "" : pathname}`;
+    return short.length > 60 ? `${short.slice(0, 59)}…` : short;
+  } catch {
+    return "Source";
+  }
+}
+
+/** Refreshes a page added by its address: Docent fetches it again, as a new version. */
+function FetchAgain({ name, onFetch }: { name: string; onFetch: () => Promise<void> }) {
+  const [fetching, setFetching] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`Fetch ${name} again`}
+      disabled={fetching}
+      onClick={async () => {
+        setFetching(true);
+        await onFetch();
+        setFetching(false);
+      }}
+    >
+      {fetching ? "Fetching…" : "Fetch again"}
+    </Button>
   );
 }
 

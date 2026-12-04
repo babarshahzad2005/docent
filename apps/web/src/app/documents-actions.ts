@@ -70,6 +70,51 @@ export async function finishUpload(documentId: string): Promise<Result<DocumentS
   return { ok: true, value: data };
 }
 
+/**
+ * Add the web page at `url` (#115): the server fetches it now and queues it like an upload.
+ * `duplicate` is set when the Collection already has this page, so the User can keep both.
+ */
+export async function addPage(
+  collectionId: string,
+  url: string,
+  {
+    allowDuplicate = false,
+    replaces,
+  }: {
+    /** Keep both when the Collection has this page already. */
+    allowDuplicate?: boolean;
+    /** The Document this page Replaces: fetching a page again refreshes it. */
+    replaces?: string;
+  } = {},
+): Promise<
+  { ok: true; value: DocumentSummary } | { ok: false; message: string; duplicate: boolean }
+> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT, duplicate: false };
+  const { data, error, response } = await caller.api.POST("/pages", {
+    headers: caller.headers,
+    body: {
+      collection_id: collectionId,
+      url,
+      allow_duplicate: allowDuplicate,
+      replaces: replaces ?? null,
+    },
+  });
+  if (!data) {
+    return {
+      ok: false,
+      message:
+        detail(error) ??
+        (response.status === 422
+          ? "That address can’t be used. Check it and paste it again."
+          : problem(response.status)),
+      duplicate: response.status === 409,
+    };
+  }
+  processInBackground(caller);
+  return { ok: true, value: data };
+}
+
 /** Delete a Document with its file, passages, and vectors. */
 export async function deleteDocument(documentId: string): Promise<Result<null>> {
   const caller = await apiAsUser();
