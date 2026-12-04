@@ -345,6 +345,34 @@ const SAVED: Turn = {
 };
 
 describe("The source of a Citation", () => {
+  it("shows a Markdown passage without its formatting symbols, as text", async () => {
+    screenWidth(true);
+    passages.getPassage.mockResolvedValue({
+      ok: true,
+      value: {
+        chunk_id: "k1",
+        document_id: "d1",
+        document_name: "notes.md",
+        heading_path: ["Leave"],
+        page: null,
+        content: "> **Carry-over:** see [the policy](./policy.md).",
+        before: "## Leave",
+        after: "<b>Ask</b> _HR_ first.",
+        replaced: false,
+      },
+    });
+    const turn = { ...SAVED, sources: [{ ...SAVED.sources[0], document_name: "notes.md", page: null }] };
+    render(<Conversation conversationId="c1" initialTurns={[turn]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Source 1, notes.md" }));
+
+    const pane = await screen.findByRole("complementary", { name: "Source" });
+    await waitFor(() => expect(pane.querySelector("mark")?.textContent).toBe("Carry-over: see the policy."));
+    expect(within(pane).getByText("Leave", { selector: "p" })).toBeTruthy();
+    expect(within(pane).getByText("<b>Ask</b> HR first.")).toBeTruthy();
+    expect(pane.querySelector("b")).toBeNull();
+  });
+
   it("says when the document has been replaced since the answer", async () => {
     screenWidth(true);
     passages.getPassage.mockResolvedValue({

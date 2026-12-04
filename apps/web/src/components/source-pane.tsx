@@ -14,6 +14,7 @@ import {
 import { getPassage, type PassageInContext } from "@/app/passages-actions";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { isMarkdown, plainMarkdown } from "@/lib/plain-markdown";
 
 /** How a Citation's passage is loaded with the text around it. */
 export type PassageLoader = (chunkId: string) => ReturnType<typeof getPassage>;
@@ -199,7 +200,12 @@ function SourceBody({
   }, [ready]);
 
   const loaded = context.state === "loaded" ? context.passage : null;
-  const passage = (loaded?.content ?? source.passage)?.trim();
+  // A Markdown passage reads as it would rendered, without its symbols (#90).
+  const readable = isMarkdown(source.document_name) ? plainMarkdown : (text: string) => text;
+  const raw = (loaded?.content ?? source.passage)?.trim();
+  const passage = raw ? readable(raw).trim() : raw;
+  const before = loaded?.before ? readable(loaded.before) : null;
+  const after = loaded?.after ? readable(loaded.after) : null;
   const Title = inSheet ? SheetTitle : "h2";
 
   return (
@@ -249,7 +255,7 @@ function SourceBody({
           </p>
         )}
         <div className="flex max-w-[34em] flex-col gap-4 font-serif text-source text-pretty">
-          {loaded?.before && <p className="text-text-context">{loaded.before}</p>}
+          {before && <p className="text-text-context">{before}</p>}
           {passage && (
             <p>
               <mark
@@ -266,7 +272,7 @@ function SourceBody({
               Loading the passage…
             </p>
           )}
-          {loaded?.after && <p className="text-text-context">{loaded.after}</p>}
+          {after && <p className="text-text-context">{after}</p>}
         </div>
       </div>
     </>
