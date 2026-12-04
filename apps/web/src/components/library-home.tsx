@@ -5,7 +5,9 @@ import { type ReactNode, useState } from "react";
 
 import { AskBox } from "@/components/ask-box";
 import { Conversation } from "@/components/conversation";
+import { ConversationHeader } from "@/components/conversation-header";
 import { type CollectionChoice, ScopeChips } from "@/components/scope-chips";
+import { announceNewConversation } from "@/lib/new-conversations";
 
 /**
  * A page with a question box above it; asking opens a new Conversation in its place,
@@ -23,6 +25,8 @@ export function LibraryHome({
   children: ReactNode;
 }) {
   const [question, setQuestion] = useState<string | null>(null);
+  // Once saved, the new Conversation gets its title bar, as if opened from the list.
+  const [saved, setSaved] = useState<{ id: string; title: string } | null>(null);
   const [scope, setScope] = useState(defaultScope);
   const pathname = usePathname();
 
@@ -32,18 +36,37 @@ export function LibraryHome({
   const [shownPath, setShownPath] = useState(pathname);
   if (pathname !== shownPath) {
     setShownPath(pathname);
-    if (pathname === home) setQuestion(null);
+    if (pathname === home) {
+      setQuestion(null);
+      setSaved(null);
+    }
   }
 
   if (question !== null) {
     return (
-      <Conversation
-        conversationId={null}
-        initialTurns={[]}
-        startQuestion={question}
-        scope={scope}
-        collections={collections}
-      />
+      <>
+        {saved && (
+          <ConversationHeader conversationId={saved.id} title={saved.title} pinned={false} />
+        )}
+        <Conversation
+          conversationId={null}
+          initialTurns={[]}
+          startQuestion={question}
+          scope={scope}
+          collections={collections}
+          onSaved={(id) => {
+            // Titled as the API titles it: the first question, its spacing tidied.
+            const title = question.trim().split(/\s+/).join(" ");
+            setSaved({ id, title });
+            announceNewConversation({
+              id,
+              title,
+              pinned: false,
+              updated_at: new Date().toISOString(),
+            });
+          }}
+        />
+      </>
     );
   }
   return (
