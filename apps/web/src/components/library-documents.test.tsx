@@ -788,9 +788,10 @@ describe("Adding a web page by its address", () => {
     expect(document.activeElement).toBe(field);
     await userEvent.type(field, `${URL}{Enter}`);
 
-    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, false);
+    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, { allowDuplicate: false });
     const row = await screen.findByRole("listitem", { name: "Holiday entitlement - GOV.UK" });
-    expect(within(row).getByRole("link", { name: /Source/ }).getAttribute("href")).toBe(URL);
+    const source = within(row).getByRole("link", { name: /gov\.uk\/holiday-entitlement-rights/ });
+    expect(source.getAttribute("href")).toBe(URL);
     expect(screen.queryByRole("textbox", { name: "Web page address" })).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a page" })),
@@ -830,7 +831,7 @@ describe("Adding a web page by its address", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Web page address" }), `${URL}{Enter}`);
     await userEvent.click(await screen.findByRole("button", { name: "Add it anyway" }));
 
-    expect(actions.addPage).toHaveBeenLastCalledWith("c1", URL, true);
+    expect(actions.addPage).toHaveBeenLastCalledWith("c1", URL, { allowDuplicate: true });
     expect(await screen.findByRole("listitem", { name: "Holiday entitlement - GOV.UK" })).toBeTruthy();
   });
 
@@ -851,8 +852,27 @@ describe("Adding a web page by its address", () => {
     expect(screen.queryByRole("button", { name: "Fetch credited.md again" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Fetch Holiday entitlement - GOV.UK again" }));
 
-    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, false, "p1");
+    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, { replaces: "p1" });
     expect(await screen.findByText(/Replacing with Holiday entitlement - GOV.UK: waiting to be processed/)).toBeTruthy();
+    // Its button went with the replacement it started: focus is on the row.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("listitem", { name: "Holiday entitlement - GOV.UK" }),
+      ),
+    );
+  });
+
+  it("from an empty library, returns focus to Add a page once the list appears", async () => {
+    actions.addPage.mockResolvedValue({ ok: true, value: page });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Web page address" }), `${URL}{Enter}`);
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a page" })),
+    );
+    expect(screen.getByRole("listitem", { name: "Holiday entitlement - GOV.UK" })).toBeTruthy();
   });
 
   it("isn't offered to Viewers", () => {

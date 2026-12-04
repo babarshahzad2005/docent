@@ -1,6 +1,7 @@
 "use client";
 
 import { LinkIcon } from "lucide-react";
+import type React from "react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { addPage, type DocumentSummary } from "@/app/documents-actions";
@@ -13,13 +14,15 @@ import { Button } from "@/components/ui/button";
 export function AddPage({
   collectionId,
   onAdded,
+  button,
 }: {
   collectionId: string;
   /** The new Document, queued: the Library shows it and its progress. */
   onAdded: (document: DocumentSummary) => void;
+  /** The "Add a page" button, where focus returns; the Library's, so it outlives this one. */
+  button: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   return open ? (
     <PageForm
       collectionId={collectionId}
@@ -64,7 +67,7 @@ function PageForm({
   const add = async (allowDuplicate: boolean) => {
     setAdding(true);
     setProblem(null);
-    const result = await addPage(collectionId, url.trim(), allowDuplicate).catch(() => null);
+    const result = await addPage(collectionId, url.trim(), { allowDuplicate }).catch(() => null);
     setAdding(false);
     if (!result) {
       setProblem("Can’t reach the server. Check your connection and try again.");

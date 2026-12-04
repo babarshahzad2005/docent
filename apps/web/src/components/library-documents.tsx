@@ -141,6 +141,9 @@ export function LibraryDocuments({
   const [announcement, setAnnouncement] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const pageButton = useRef<HTMLButtonElement>(null);
+  // Where focus goes once the first Document swaps the empty state for the list.
+  const firstFrom = useRef<"upload" | "page">("upload");
   const previous = useRef(
     new Map(initialDocuments.map((d) => [d.id, d.status])),
   );
@@ -257,7 +260,7 @@ export function LibraryDocuments({
   useEffect(() => {
     if (wasEmpty.current && documents.length > 0) {
       wasEmpty.current = false;
-      button.current?.focus();
+      (firstFrom.current === "page" ? pageButton : button).current?.focus();
     }
   }, [documents.length]);
 
@@ -463,6 +466,24 @@ export function LibraryDocuments({
     }
   }
 
+  /** Fetch a page added by its address again, as a new version; resolves to whether it was. */
+  async function fetchAgain(document: DocumentSummary): Promise<boolean> {
+    const fetched = await addPage(collection.id, document.source_url ?? "", {
+      replaces: document.id,
+    }).catch(() => null);
+    if (!fetched?.ok) {
+      setErrors([
+        fetched?.message ??
+          `${document.name} couldn’t be fetched again. Check your connection and try again.`,
+      ]);
+      return false;
+    }
+    const { id, name, status, failure_reason, can_retry, resumes_at } = fetched.value;
+    const replacement = { id, name, status, failure_reason, can_retry, resumes_at };
+    setDocuments((current) => current.map((d) => (d.id === document.id ? { ...d, replacement } : d)));
+    return true;
+  }
+
   const picker = (
     <>
       <input
@@ -488,9 +509,10 @@ export function LibraryDocuments({
   const pageAdder = (
     <AddPage
       collectionId={collection.id}
+      button={pageButton}
       onAdded={(document) => {
+        firstFrom.current = "page";
         setDocuments((current) => [document, ...current]);
-        setRefreshes((n) => n + 1);
       }}
     />
   );
@@ -698,9 +720,10 @@ export function LibraryDocuments({
           </p>
           {settings && <div className="-ml-2">{settings}</div>}
         </div>
-        <div className="flex flex-wrap items-end justify-end gap-2">
-          {pageAdder}
+        {/* Grows, so the page form opening here gets the room left, or a row of its own. */}
+        <div className="flex grow flex-wrap items-end justify-end gap-2">
           {picker}
+          {pageAdder}
         </div>
       </div>
       {messages}
@@ -742,34 +765,7 @@ export function LibraryDocuments({
             onFetchAgain={
               // Pages added by their address; Documents Docent provides are credited instead.
               document.source_url && !document.source_credit
-                ? async () => {
-                    const fetched = await addPage(
-                      collection.id,
-                      document.source_url ?? "",
-                      false,
-                      document.id,
-                    ).catch(() => null);
-                    if (!fetched?.ok) {
-                      setErrors([
-                        fetched?.message ??
-                          `${document.name} couldn’t be fetched again. Check your connection and try again.`,
-                      ]);
-                      return;
-                    }
-                    const { id, name, status, failure_reason, can_retry, resumes_at } =
-                      fetched.value;
-                    setDocuments((current) =>
-                      current.map((d) =>
-                        d.id === document.id
-                          ? {
-                              ...d,
-                              replacement: { id, name, status, failure_reason, can_retry, resumes_at },
-                            }
-                          : d,
-                      ),
-                    );
-                    setRefreshes((n) => n + 1);
-                  }
+                ? () => fetchAgain(document)
                 : undefined
             }
             onCancelReplacement={async () => {
@@ -915,8 +911,9 @@ function DocumentRow({
   /** Whether the User may give the Document new content (GLOSSARY: Replace). */
   canReplace: boolean;
   onReplace: (file: File) => void;
-  /** For a page added by its address: fetch it again, as a new version (#115). */
-  onFetchAgain?: () => Promise<void>;
+  /** For a page added by its address: fetch it again, as a new version (#115). Resolves
+   * to whether it was. */
+  onFetchAgain?: () => Promise<boolean>;
   onCancelReplacement: () => Promise<void>;
   onRetryReplacement: () => Promise<void>;
   /** Where focus goes once the Document (and so its row) is gone. */
@@ -962,8 +959,11 @@ function DocumentRow({
                 target="_blank"
                 className="text-brand underline underline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:hover:text-brand-strong"
               >
-                Source{" "}
-                <span className="sr-only">of {document.name} (opens in a new tab)</span>
+                {/* A page added by its address shows which page it is; credited ones say Source. */}
+                {document.source_credit ? "Source" : shortAddress(document.source_url)}{" "}
+                <span className="sr-only">
+                  {document.source_credit ? `of ${document.name} ` : ""}(opens in a new tab)
+                </span>
               </a>
               {document.source_licence_url && (
                 <a
@@ -1007,7 +1007,13 @@ function DocumentRow({
         )}
         <span className="flex items-center gap-1">
           {canReplace && onFetchAgain && (
-            <FetchAgain name={document.name} onFetch={onFetchAgain} />
+            <FetchAgain
+              name={document.name}
+              onFetch={async () => {
+                // Its button goes with the replacement it starts: focus moves to the row.
+                if (await onFetchAgain()) row.current?.focus();
+              }}
+            />
           )}
           {canReplace && (
             <ReplaceDocument
@@ -1110,6 +1116,17 @@ function ReplaceDocument({
       </Button>
     </>
   );
+}
+
+/** "gov.uk/holiday-entitlement-rights": an address as people read it, without its scheme. */
+function shortAddress(url: string): string {
+  try {
+    const { hostname, pathname } = new URL(url);
+    const short = `${hostname.replace(/^www\./, "")}${pathname === "/" ? "" : pathname}`;
+    return short.length > 60 ? `${short.slice(0, 59)}…` : short;
+  } catch {
+    return "Source";
+  }
 }
 
 /** Refreshes a page added by its address: Docent fetches it again, as a new version. */

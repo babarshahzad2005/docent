@@ -77,9 +77,15 @@ export async function finishUpload(documentId: string): Promise<Result<DocumentS
 export async function addPage(
   collectionId: string,
   url: string,
-  allowDuplicate = false,
-  /** The Document this page Replaces: fetching a page again refreshes it. */
-  replaces?: string,
+  {
+    allowDuplicate = false,
+    replaces,
+  }: {
+    /** Keep both when the Collection has this page already. */
+    allowDuplicate?: boolean;
+    /** The Document this page Replaces: fetching a page again refreshes it. */
+    replaces?: string;
+  } = {},
 ): Promise<
   { ok: true; value: DocumentSummary } | { ok: false; message: string; duplicate: boolean }
 > {
@@ -99,7 +105,9 @@ export async function addPage(
       ok: false,
       message:
         detail(error) ??
-        (response.status === 422 ? "That address is too long to be a web page’s." : problem(response.status)),
+        (response.status === 422
+          ? "That address can’t be used. Check it and paste it again."
+          : problem(response.status)),
       duplicate: response.status === 409,
     };
   }
