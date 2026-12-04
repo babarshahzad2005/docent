@@ -12,6 +12,6 @@ describe("formatLocalTime", () => {
 
   it("says tomorrow, and the day after that by its date", () => {
     expect(formatLocalTime(at(4), now, "en-US")).toBe("tomorrow at 1:00 PM");
-    expect(formatLocalTime(at(6), now, "en-US")).toBe("on 6 December at 1:00 PM");
+    expect(formatLocalTime(at(6), now, "en-GB")).toBe("on 6 December at 13:00");
   });
 });

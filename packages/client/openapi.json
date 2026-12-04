@@ -1332,7 +1332,8 @@
           "name",
           "status",
           "failure_reason",
-          "can_retry"
+          "can_retry",
+          "resumes_at"
         ],
         "title": "ReplacementSummary",
         "type": "object"

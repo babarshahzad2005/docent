@@ -76,10 +76,26 @@ const isSettled = (status: Status) =>
   status === "indexed" || status === "failed";
 
 /** Paused until the embedding model's daily quota resets: when it resumes, or null. */
-const pausedUntil = (item: { status: Status; resumes_at?: string | null }) =>
+const pausedUntil = (item: { status: Status; resumes_at: string | null }) =>
   isProcessing(item.status) ? (item.resumes_at ?? null) : null;
 
 const PAUSE_REASON = "Docent’s free daily limit is used up";
+
+/** Why processing is paused and when it resumes; the time only once in the browser. */
+const pauseText = (resumesAt: string, inBrowser = true) =>
+  `${PAUSE_REASON}. Indexing resumes ${inBrowser ? formatLocalTime(resumesAt) : "when it resets"}.`;
+
+/** A Document and its replacement, if any: each has its own status. */
+const withReplacement = (d: DocumentSummary) => (d.replacement ? [d, d.replacement] : [d]);
+
+/** The ids of everything paused, Documents and replacements alike. */
+const pausedIds = (list: DocumentSummary[]) =>
+  new Set(
+    list
+      .flatMap(withReplacement)
+      .filter((item) => pausedUntil(item))
+      .map((item) => item.id),
+  );
 
 /** The Documents in the Library, with uploading and live status. */
 export function LibraryDocuments({
@@ -126,10 +142,8 @@ export function LibraryDocuments({
   const previous = useRef(
     new Map(initialDocuments.map((d) => [d.id, d.status])),
   );
-  // Documents already announced as paused, so each pause is announced once.
-  const paused = useRef(
-    new Set(initialDocuments.filter((d) => pausedUntil(d)).map((d) => d.id)),
-  );
+  // Documents and replacements already announced as paused, so each pause is announced once.
+  const paused = useRef(pausedIds(initialDocuments));
   const wasEmpty = useRef(initialDocuments.length === 0);
   // Each Document's replacement status as last seen, to announce when one finishes or fails.
   const replacements = useRef(
@@ -151,10 +165,12 @@ export function LibraryDocuments({
         d.replacement !== undefined &&
         isProcessing(d.replacement.status)),
   );
-  const allPaused = documents
-    .flatMap((d) => (d.replacement ? [d, d.replacement] : [d]))
-    .filter((item) => isProcessing(item.status))
-    .every((item) => pausedUntil(item) !== null);
+  const allPaused =
+    processing &&
+    documents
+      .flatMap(withReplacement)
+      .filter((item) => isProcessing(item.status))
+      .every((item) => pausedUntil(item) !== null);
   const pollMs = allPaused ? PAUSED_POLL_MS : POLL_MS;
 
   // Refresh statuses while anything is processing: one request at a time, stopping on errors.
@@ -203,12 +219,13 @@ export function LibraryDocuments({
       (d) => isSettled(d.status) && previous.current.get(d.id) !== d.status,
     );
     previous.current = new Map(documents.map((d) => [d.id, d.status]));
-    const nowPaused = documents.filter(
-      (d) => pausedUntil(d) && !paused.current.has(d.id),
-    );
-    paused.current = new Set(
-      documents.filter((d) => pausedUntil(d)).map((d) => d.id),
-    );
+    const nowPaused = documents.flatMap(withReplacement).flatMap((item) => {
+      const until = pausedUntil(item);
+      return until && !paused.current.has(item.id)
+        ? [`${item.name} is paused: ${pauseText(until)}`]
+        : [];
+    });
+    paused.current = pausedIds(documents);
     // A replacement finishing (it disappears from its Document) or failing.
     const replaced: string[] = [];
     for (const d of documents) {
@@ -229,10 +246,7 @@ export function LibraryDocuments({
         d.status === "indexed" ? `${d.name} is ready.` : `${d.name} failed.`,
       ),
       ...replaced,
-      ...nowPaused.map(
-        (d) =>
-          `${d.name} is paused: ${PAUSE_REASON}. Indexing resumes ${formatLocalTime(d.resumes_at ?? "")}.`,
-      ),
+      ...nowPaused,
     ];
     if (messages.length > 0) setAnnouncement(messages.join(" "));
   }, [documents]);
@@ -385,6 +399,7 @@ export function LibraryDocuments({
         status,
         failure_reason: null,
         can_retry: false,
+        resumes_at: null,
       });
       if (replaces) {
         // The new version shows on the Document it replaces, which keeps answering.
@@ -963,7 +978,7 @@ function DocumentRow({
           )}
         </span>
       </div>
-      {resumesAt && <Resumes at={resumesAt} />}
+      {resumesAt && <PauseNote resumesAt={resumesAt} />}
       {document.replacement && (
         <Replacement
           name={document.name}
@@ -1041,12 +1056,13 @@ function ReplaceDocument({
 }
 
 /** Why processing is paused, and when it resumes in the User's own time. */
-function Resumes({ at, inline = false }: { at: string; inline?: boolean }) {
+function PauseNote({ resumesAt, as: Tag = "p" }: { resumesAt: string; as?: "p" | "span" }) {
   const inBrowser = useInBrowser();
-  const text = `${PAUSE_REASON}. Indexing resumes ${
-    inBrowser ? formatLocalTime(at) : "when it resets"
-  }.`;
-  return inline ? text : <p className="text-meta text-muted-foreground">{text}</p>;
+  return (
+    <Tag className="text-meta text-muted-foreground tabular-nums">
+      {pauseText(resumesAt, inBrowser)}
+    </Tag>
+  );
 }
 
 /** The new version on its way: its progress, or why it failed and what to do. */
@@ -1076,9 +1092,9 @@ function Replacement({
   const resumesAt = pausedUntil(replacement);
   if (resumesAt) {
     return (
-      <p className="text-meta text-muted-foreground">
+      <p className="text-meta text-muted-foreground tabular-nums">
         Replacing with {replacement.name}: paused. Until then, answers use {name} as it is.{" "}
-        <Resumes at={resumesAt} inline />
+        <PauseNote resumesAt={resumesAt} as="span" />
       </p>
     );
   }

@@ -1200,7 +1200,7 @@ export interface components {
             /** Name */
             name: string;
             /** Resumes At */
-            resumes_at?: string | null;
+            resumes_at: string | null;
             /**
              * Status
              * @enum {string}

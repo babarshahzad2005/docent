@@ -663,6 +663,7 @@ describe("Replacing a Document", () => {
               status: "failed",
               failure_reason: "This PDF is scanned.",
               can_retry: false,
+              resumes_at: null,
             },
           }),
         ]}
@@ -722,6 +723,27 @@ describe("A Document paused for the daily limit", () => {
     expect(
       screen.getByText(/Replacing with policy-2025.pdf: paused\. Until then, answers use policy.pdf/),
     ).toBeTruthy();
+  });
+
+  it("is announced when a replacement pauses", async () => {
+    const replacement = {
+      id: "v1",
+      name: "policy-2025.pdf",
+      status: "embedding" as const,
+      failure_reason: null,
+      can_retry: false,
+      resumes_at: null,
+    };
+    actions.listDocuments.mockResolvedValue({
+      ok: true,
+      value: [aDocument({ replacement: { ...replacement, resumes_at: RESUMES } })],
+    });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[aDocument({ replacement })]} />);
+
+    await waitFor(
+      () => expect(screen.getByText(/^policy-2025.pdf is paused: /)).toBeTruthy(),
+      { timeout: 4000 },
+    );
   });
 
   it("is announced once when it pauses", async () => {

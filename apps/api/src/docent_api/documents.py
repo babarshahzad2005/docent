@@ -50,8 +50,8 @@ class ReplacementSummary(BaseModel):
     status: DocumentStatus
     failure_reason: str | None
     can_retry: bool
-    resumes_at: datetime | None = None
-    """When processing resumes, while it's paused for the embedding model's daily quota."""
+    resumes_at: datetime | None
+    """As for the Document it replaces."""
 
 
 class DocumentSummary(BaseModel):

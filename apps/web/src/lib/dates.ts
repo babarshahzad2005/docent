@@ -33,6 +33,6 @@ export function formatLocalTime(
   const days = Math.round((day(moment).getTime() - day(now).getTime()) / 86_400_000);
   if (days <= 0) return `at ${time}`;
   if (days === 1) return `tomorrow at ${time}`;
-  const date = moment.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  const date = moment.toLocaleDateString(locale, { day: "numeric", month: "long" });
   return `on ${date} at ${time}`;
 }
