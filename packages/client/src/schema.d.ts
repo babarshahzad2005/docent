@@ -917,6 +917,8 @@ export interface components {
             /** Name */
             name: string;
             replacement?: components["schemas"]["ReplacementSummary"] | null;
+            /** Resumes At */
+            resumes_at: string | null;
             /** Size Bytes */
             size_bytes: number;
             /** Source Credit */
@@ -1197,6 +1199,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Resumes At */
+            resumes_at: string | null;
             /**
              * Status
              * @enum {string}

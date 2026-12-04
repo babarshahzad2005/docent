@@ -37,6 +37,11 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
 
+# A Document still being processed whose next try is further off than this is paused until the
+# embedding model's daily quota resets: work leases and retry waits are all shorter.
+PAUSE_SHOWN_AFTER_MINUTES = 15
+
+
 class ReplacementSummary(BaseModel):
     """A new version on its way to replacing a Document (GLOSSARY: Replace)."""
 
@@ -45,6 +50,8 @@ class ReplacementSummary(BaseModel):
     status: DocumentStatus
     failure_reason: str | None
     can_retry: bool
+    resumes_at: datetime | None
+    """As for the Document it replaces."""
 
 
 class DocumentSummary(BaseModel):
@@ -55,6 +62,8 @@ class DocumentSummary(BaseModel):
     status: DocumentStatus
     failure_reason: str | None
     can_retry: bool
+    resumes_at: datetime | None
+    """When processing resumes, while it's paused for the embedding model's daily quota."""
     source_url: str | None
     """Where the Document was published, for Documents Docent provides (the Demo Collection)."""
     source_credit: str | None
@@ -91,20 +100,31 @@ class DocumentNotFound(Exception):
     """No such Document in any Collection the User can reach."""
 
 
+_RESUMES_AT = """
+    case when {table}.status in ('queued', 'parsing', 'embedding')
+        and {table}.locked_until > now() + make_interval(mins => {minutes})
+    then {table}.locked_until end
+"""
+
 _SUMMARY_COLUMNS = """
     d.id, d.collection_id, d.name, d.size_bytes, d.status, d.failure_reason,
     d.status = 'failed' and d.failure_retryable as can_retry,
+    {document_resumes_at} as resumes_at,
     d.source_url, d.source_credit, d.source_licence_url,
     d.effective_date, d.created_at, d.updated_at,
     (
         select json_build_object(
             'id', v.id, 'name', v.name, 'status', v.status,
             'failure_reason', v.failure_reason,
-            'can_retry', v.status = 'failed' and v.failure_retryable
+            'can_retry', v.status = 'failed' and v.failure_retryable,
+            'resumes_at', {replacement_resumes_at}
         )
         from app.documents v where v.replaces_id = d.id
     ) as replacement
-"""
+""".format(
+    document_resumes_at=_RESUMES_AT.format(table="d", minutes=PAUSE_SHOWN_AFTER_MINUTES),
+    replacement_resumes_at=_RESUMES_AT.format(table="v", minutes=PAUSE_SHOWN_AFTER_MINUTES),
+)
 
 
 def list_documents(conn: Connection[DictRow], user_id: UUID) -> list[DocumentSummary]:

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { CheckIcon, CircleAlertIcon, UploadIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, PauseIcon, UploadIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatLocalTime } from "@/lib/dates";
 
 import {
   deleteDocument,
@@ -27,6 +27,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { precheck, sha256 } from "@/lib/upload-checks";
+import { useInBrowser } from "@/lib/use-in-browser";
 
 const ACCEPT = [
   ".pdf",
@@ -43,6 +44,8 @@ const ACCEPT = [
   "text/html",
 ].join(",");
 const POLL_MS = 2000;
+// While everything still processing is paused for the daily quota, nothing changes for hours.
+const PAUSED_POLL_MS = 60_000;
 const PARALLEL_UPLOADS = 3;
 
 type Status = DocumentSummary["status"];
@@ -71,6 +74,28 @@ const isProcessing = (status: Status) =>
   status === "queued" || status === "parsing" || status === "embedding";
 const isSettled = (status: Status) =>
   status === "indexed" || status === "failed";
+
+/** Paused until the embedding model's daily quota resets: when it resumes, or null. */
+const pausedUntil = (item: { status: Status; resumes_at: string | null }) =>
+  isProcessing(item.status) ? (item.resumes_at ?? null) : null;
+
+const PAUSE_REASON = "Docent’s free daily limit is used up";
+
+/** Why processing is paused and when it resumes; the time only once in the browser. */
+const pauseText = (resumesAt: string, inBrowser = true) =>
+  `${PAUSE_REASON}. Indexing resumes ${inBrowser ? formatLocalTime(resumesAt) : "when it resets"}.`;
+
+/** A Document and its replacement, if any: each has its own status. */
+const withReplacement = (d: DocumentSummary) => (d.replacement ? [d, d.replacement] : [d]);
+
+/** The ids of everything paused, Documents and replacements alike. */
+const pausedIds = (list: DocumentSummary[]) =>
+  new Set(
+    list
+      .flatMap(withReplacement)
+      .filter((item) => pausedUntil(item))
+      .map((item) => item.id),
+  );
 
 /** The Documents in the Library, with uploading and live status. */
 export function LibraryDocuments({
@@ -117,6 +142,8 @@ export function LibraryDocuments({
   const previous = useRef(
     new Map(initialDocuments.map((d) => [d.id, d.status])),
   );
+  // Documents and replacements already announced as paused, so each pause is announced once.
+  const paused = useRef(pausedIds(initialDocuments));
   const wasEmpty = useRef(initialDocuments.length === 0);
   // Each Document's replacement status as last seen, to announce when one finishes or fails.
   const replacements = useRef(
@@ -138,6 +165,13 @@ export function LibraryDocuments({
         d.replacement !== undefined &&
         isProcessing(d.replacement.status)),
   );
+  const allPaused =
+    processing &&
+    documents
+      .flatMap(withReplacement)
+      .filter((item) => isProcessing(item.status))
+      .every((item) => pausedUntil(item) !== null);
+  const pollMs = allPaused ? PAUSED_POLL_MS : POLL_MS;
 
   // Refresh statuses while anything is processing: one request at a time, stopping on errors.
   useEffect(() => {
@@ -170,14 +204,14 @@ export function LibraryDocuments({
           ]);
         return;
       }
-      timer = setTimeout(poll, POLL_MS);
+      timer = setTimeout(poll, pollMs);
     };
-    timer = setTimeout(poll, POLL_MS);
+    timer = setTimeout(poll, pollMs);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [processing, refreshes, collection.id]);
+  }, [processing, pollMs, refreshes, collection.id]);
 
   // Announce Documents that just finished, once, for screen readers.
   useEffect(() => {
@@ -185,6 +219,13 @@ export function LibraryDocuments({
       (d) => isSettled(d.status) && previous.current.get(d.id) !== d.status,
     );
     previous.current = new Map(documents.map((d) => [d.id, d.status]));
+    const nowPaused = documents.flatMap(withReplacement).flatMap((item) => {
+      const until = pausedUntil(item);
+      return until && !paused.current.has(item.id)
+        ? [`${item.name} is paused: ${pauseText(until)}`]
+        : [];
+    });
+    paused.current = pausedIds(documents);
     // A replacement finishing (it disappears from its Document) or failing.
     const replaced: string[] = [];
     for (const d of documents) {
@@ -205,6 +246,7 @@ export function LibraryDocuments({
         d.status === "indexed" ? `${d.name} is ready.` : `${d.name} failed.`,
       ),
       ...replaced,
+      ...nowPaused,
     ];
     if (messages.length > 0) setAnnouncement(messages.join(" "));
   }, [documents]);
@@ -357,6 +399,7 @@ export function LibraryDocuments({
         status,
         failure_reason: null,
         can_retry: false,
+        resumes_at: null,
       });
       if (replaces) {
         // The new version shows on the Document it replaces, which keeps answering.
@@ -517,13 +560,22 @@ export function LibraryDocuments({
 
   // Real work only: Documents the server is processing, and ones this page is still sending.
   // An upload abandoned elsewhere stays "uploading" until the server gives up on it.
-  const remaining = documents.filter(
+  // Ones paused for the daily quota are counted apart: they aren't being indexed now.
+  const waiting = documents.filter(
     (d) =>
       isProcessing(d.status) || (d.status === "uploading" && sending.has(d.id)),
-  ).length;
-  const progress = remaining > 0 && (
+  );
+  const pausedCount = waiting.filter((d) => pausedUntil(d)).length;
+  const remaining = waiting.length - pausedCount;
+  const documentsWord = (n: number) => (n === 1 ? "document" : "documents");
+  const progress = waiting.length > 0 && (
     <p className="text-muted-foreground tabular-nums">
-      {remaining} {remaining === 1 ? "document" : "documents"} indexing…
+      {[
+        remaining > 0 && `${remaining} ${documentsWord(remaining)} indexing…`,
+        pausedCount > 0 && `${pausedCount} ${documentsWord(pausedCount)} paused`,
+      ]
+        .filter(Boolean)
+        .join(", ")}
     </p>
   );
 
@@ -825,6 +877,7 @@ function DocumentRow({
   onMove?: (destination: { id: string; name: string }) => Promise<string | null>;
 }) {
   const failed = document.status === "failed";
+  const resumesAt = pausedUntil(document);
   const [retrying, setRetrying] = useState(false);
   const row = useRef<HTMLLIElement>(null);
   const tone = failed
@@ -879,7 +932,8 @@ function DocumentRow({
             <CheckIcon aria-hidden="true" className="size-4" />
           )}
           {failed && <CircleAlertIcon aria-hidden="true" className="size-4" />}
-          {STATUS_LABELS[document.status]}
+          {resumesAt && <PauseIcon aria-hidden="true" className="size-4" />}
+          {resumesAt ? "Paused" : STATUS_LABELS[document.status]}
         </span>
       </div>
       <div className="flex items-center justify-between gap-4">
@@ -924,6 +978,7 @@ function DocumentRow({
           )}
         </span>
       </div>
+      {resumesAt && <PauseNote resumesAt={resumesAt} />}
       {document.replacement && (
         <Replacement
           name={document.name}
@@ -1000,6 +1055,16 @@ function ReplaceDocument({
   );
 }
 
+/** Why processing is paused, and when it resumes in the User's own time. */
+function PauseNote({ resumesAt, as: Tag = "p" }: { resumesAt: string; as?: "p" | "span" }) {
+  const inBrowser = useInBrowser();
+  return (
+    <Tag className="text-meta text-muted-foreground tabular-nums">
+      {pauseText(resumesAt, inBrowser)}
+    </Tag>
+  );
+}
+
 /** The new version on its way: its progress, or why it failed and what to do. */
 function Replacement({
   name,
@@ -1024,6 +1089,15 @@ function Replacement({
     setBusy(false);
     onSettled();
   };
+  const resumesAt = pausedUntil(replacement);
+  if (resumesAt) {
+    return (
+      <p className="text-meta text-muted-foreground tabular-nums">
+        Replacing with {replacement.name}: paused. Until then, answers use {name} as it is.{" "}
+        <PauseNote resumesAt={resumesAt} as="span" />
+      </p>
+    );
+  }
   if (replacement.status !== "failed") {
     return (
       <p className="text-meta text-muted-foreground">

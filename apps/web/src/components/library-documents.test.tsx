@@ -37,6 +37,7 @@ function aDocument(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
     status: "indexed",
     failure_reason: null,
     can_retry: false,
+    resumes_at: null,
     source_url: null,
     source_credit: null,
     source_licence_url: null,
@@ -662,6 +663,7 @@ describe("Replacing a Document", () => {
               status: "failed",
               failure_reason: "This PDF is scanned.",
               can_retry: false,
+              resumes_at: null,
             },
           }),
         ]}
@@ -673,5 +675,92 @@ describe("Replacing a Document", () => {
 
     expect(actions.deleteDocument).toHaveBeenCalledWith("v1");
     await waitFor(() => expect(screen.queryByText(/couldn’t replace/)).toBeNull());
+  });
+});
+
+describe("A Document paused for the daily limit", () => {
+  const RESUMES = "2026-12-04T08:00:00Z";
+
+  it("says it is paused, why, and when indexing resumes, instead of Indexing", () => {
+    render(
+      <LibraryDocuments
+        collection={PERSONAL}
+        initialDocuments={[
+          aDocument({ id: "a", status: "embedding", resumes_at: RESUMES }),
+          aDocument({ id: "b", name: "b.md", status: "embedding" }),
+        ]}
+      />,
+    );
+
+    const paused = screen.getByRole("listitem", { name: "policy.pdf" });
+    expect(within(paused).getByText("Paused")).toBeTruthy();
+    expect(within(paused).queryByText("Indexing…")).toBeNull();
+    expect(within(paused).getByText(/free daily limit is used up\. Indexing resumes/)).toBeTruthy();
+    const working = screen.getByRole("listitem", { name: "b.md" });
+    expect(within(working).getByText("Indexing…")).toBeTruthy();
+    expect(screen.getByText("1 document indexing…, 1 document paused")).toBeTruthy();
+  });
+
+  it("says a paused replacement waits, while the current version answers", () => {
+    render(
+      <LibraryDocuments
+        collection={PERSONAL}
+        initialDocuments={[
+          aDocument({
+            replacement: {
+              id: "v1",
+              name: "policy-2025.pdf",
+              status: "queued",
+              failure_reason: null,
+              can_retry: false,
+              resumes_at: RESUMES,
+            },
+          }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Replacing with policy-2025.pdf: paused\. Until then, answers use policy.pdf/),
+    ).toBeTruthy();
+  });
+
+  it("is announced when a replacement pauses", async () => {
+    const replacement = {
+      id: "v1",
+      name: "policy-2025.pdf",
+      status: "embedding" as const,
+      failure_reason: null,
+      can_retry: false,
+      resumes_at: null,
+    };
+    actions.listDocuments.mockResolvedValue({
+      ok: true,
+      value: [aDocument({ replacement: { ...replacement, resumes_at: RESUMES } })],
+    });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[aDocument({ replacement })]} />);
+
+    await waitFor(
+      () => expect(screen.getByText(/^policy-2025.pdf is paused: /)).toBeTruthy(),
+      { timeout: 4000 },
+    );
+  });
+
+  it("is announced once when it pauses", async () => {
+    actions.listDocuments.mockResolvedValue({
+      ok: true,
+      value: [aDocument({ status: "embedding", resumes_at: RESUMES })],
+    });
+    render(
+      <LibraryDocuments
+        collection={PERSONAL}
+        initialDocuments={[aDocument({ status: "embedding" })]}
+      />,
+    );
+
+    await waitFor(
+      () => expect(screen.getByText(/^policy.pdf is paused: .* Indexing resumes/)).toBeTruthy(),
+      { timeout: 4000 },
+    );
   });
 });
