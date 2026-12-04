@@ -12,18 +12,23 @@ export function plainMarkdown(text: string): string {
       line
         .replace(/^(\s*>\s?)+/, "") // quote markers
         .replace(/^\s{0,3}#{1,6}\s+/, "") // heading markers
-        .replace(/^(\s*)[-*+]\s+/, "$1• ") // list bullets
-        .replace(/^\s*([-*_])(\s*\1){2,}\s*$/, ""), // horizontal rules
+        .replace(/^\s*([-*_])(\s*\1){2,}\s*$/, "") // horizontal rules, before bullets
+        .replace(/^(\s*)[-*+]\s+/, "$1• "), // list bullets
     )
     .join("\n")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images: their description
-    .replace(/\[([^\]]+)\]\((?:[^()]|\([^)]*\))*\)/g, "$1") // links: their text
-    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1") // reference links
+    // Links: their text. Not code like f[x](y) or matrix[i][j], nor citations like [1][2].
+    .replace(/(^|[^\w\]])\[([^\]]+)\]\((?:[^()]|\([^)]*\))*\)/g, "$1$2")
+    .replace(/(^|[^\w\]])\[([^\]]*[A-Za-z][^\]]*)\]\[[^\]]*\]/g, "$1$2")
     .replace(/<(https?:\/\/[^>\s]+)>/g, "$1") // autolinks
     .replace(/`([^`\n]+)`/g, "$1") // inline code
-    .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, "$2") // bold
+    // Bold, but not 2**10, src/**/*.ts, or names like __init__.py.
+    .replace(/(^|[^\w*/])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*/])/g, "$1$2")
+    .replace(/(^|[^\w_])__(?=\S)([^\n]*?\S)__(?![\w_.])/g, (all, lead: string, inner: string) =>
+      /^\w+$/.test(inner) ? all : lead + inner,
+    )
     .replace(/~~(?=\S)([^\n]*?\S)~~/g, "$1") // strikethrough
-    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, "$1$2") // italics with *
+    .replace(/(^|[^\w*/])\*(?=\S)([^*\n]*?\S)\*(?![\w/])/g, "$1$2") // italics with *, not in paths
     .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, "$1$2"); // italics with _, not snake_case
 }
 

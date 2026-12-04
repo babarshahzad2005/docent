@@ -11,7 +11,7 @@ describe("plainMarkdown", () => {
 
   it.each([
     ["*italic* and _also_", "italic and also"],
-    ["__bold__ and ~~gone~~", "bold and gone"],
+    ["__bold text__ and ~~gone~~", "bold text and gone"],
     ["run `docent-eval` now", "run docent-eval now"],
     ["![A diagram](d.png) shows it", "A diagram shows it"],
     ["see [the guide][guide]", "see the guide"],
@@ -21,6 +21,8 @@ describe("plainMarkdown", () => {
     ["- one\n  * two", "• one\n  • two"],
     ["> > nested quote", "nested quote"],
     ["above\n---\nbelow", "above\n\nbelow"],
+    ["above\n* * *\nbelow", "above\n\nbelow"],
+    ["__really__ bold, __two words__", "__really__ bold, two words"],
   ])("%j reads as %j", (markdown, plain) => {
     expect(plainMarkdown(markdown)).toBe(plain);
   });
@@ -31,6 +33,12 @@ describe("plainMarkdown", () => {
     "a ** b",
     "<script>alert(1)</script>",
     "Price: $5 [approx]",
+    "call __init__ first",
+    "see __init__.py and __main__.py",
+    "2**10 and 3**4",
+    "src/**/*.ts and lib/**/*.js",
+    "matrix[i][j] and f[x](y)",
+    "see [1][2] for details",
   ])("leaves %j as it is", (text) => {
     expect(plainMarkdown(text)).toBe(text);
   });
