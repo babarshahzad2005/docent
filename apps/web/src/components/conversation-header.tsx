@@ -19,7 +19,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { forgetConversation, rememberConversation } from "@/lib/conversation-changes";
+import {
+  changedConversation,
+  forgetConversation,
+  rememberConversation,
+} from "@/lib/conversation-changes";
 import { download, fileName } from "@/lib/download";
 
 const CONNECTION = "Can’t reach the server. Check your connection and try again.";
@@ -38,8 +42,10 @@ export function ConversationHeader({
   pinned: boolean;
 }) {
   const router = useRouter();
-  const [title, setTitle] = useState(initialTitle);
-  const [pinned, setPinned] = useState(initialPinned);
+  const [title, setTitle] = useState(() => changedConversation(conversationId)?.title ?? initialTitle);
+  const [pinned, setPinned] = useState(
+    () => changedConversation(conversationId)?.pinned ?? initialPinned,
+  );
   const [renaming, setRenaming] = useState(false);
   const [pinning, setPinning] = useState(false);
   const [exporting, setExporting] = useState(false);

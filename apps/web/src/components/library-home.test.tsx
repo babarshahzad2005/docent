@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,8 +18,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
-import { resetConversationChanges } from "@/lib/conversation-changes";
+import { rememberConversation, resetConversationChanges } from "@/lib/conversation-changes";
 
+import { ConversationHeader } from "./conversation-header";
 import { ConversationList } from "./conversation-list";
 import { LibraryHome } from "./library-home";
 
@@ -124,7 +125,12 @@ describe("Asking from the Library", () => {
     });
     render(
       <>
-        <ConversationList recent={[{ id: "c1", title: "Older", pinned: false, updated_at: "2026-12-01T10:00:00Z" }]} />
+        <ConversationList
+          recent={[
+            { id: "c1", title: "Pinned before", pinned: true, updated_at: "2026-12-01T10:00:00Z" },
+            { id: "c2", title: "Older", pinned: false, updated_at: "2026-12-02T10:00:00Z" },
+          ]}
+        />
         <LibraryHome collections={[]} defaultScope={[]} label="Ask a question">
           <p>Library</p>
         </LibraryHome>
@@ -135,6 +141,52 @@ describe("Asking from the Library", () => {
     await userEvent.click(screen.getByRole("button", { name: "Pin" }));
 
     const links = within(screen.getByRole("region", { name: "Conversations" })).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([`Pinned:${TITLE}`, "Older"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      `Pinned:${TITLE}`,
+      "Pinned:Pinned before",
+      "Older",
+    ]);
+  });
+
+  it("shows no title bar for a question left mid-answer, once it is saved after all", async () => {
+    let finish: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise<Response>((resolve) => (finish = resolve))));
+    actions.getConversationSummary.mockResolvedValue({
+      ok: true,
+      value: { id: "c7", title: TITLE, pinned: false, updated_at: "2026-12-04T10:00:00Z" },
+    });
+    const page = () => (
+      <LibraryHome collections={[]} defaultScope={[]} label="Ask a question">
+        <p>Library</p>
+      </LibraryHome>
+    );
+    const { rerender } = render(page());
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask a question" }), `${LONG}{Enter}`);
+
+    // Its address changed, then Back, before the answer finished.
+    window.history.pushState(null, "", "/conversations/c7");
+    rerender(page());
+    window.history.replaceState(null, "", "/");
+    rerender(page());
+    expect(screen.getByText("Library")).toBeTruthy();
+    await act(async () => {
+      finish(
+        sse(
+          ["start", { conversation_id: "c7", message_id: "m1", sources: [] }],
+          ["done", { message_id: "m1", outcome: "answered", cited: [], answer: "No.", verified: false, removed: [] }],
+        ),
+      );
+    });
+
+    expect(screen.queryByRole("button", { name: `Rename ${TITLE}` })).toBeNull();
+  });
+
+  it("starts a title bar shown again (Back) from the latest title and pin", () => {
+    rememberConversation({ id: "c7", title: "Renamed", pinned: true, updated_at: "2026-12-04T10:00:00Z" });
+
+    render(<ConversationHeader conversationId="c7" title="Old title" pinned={false} />);
+
+    expect(screen.getByRole("button", { name: "Rename Renamed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
   });
 });

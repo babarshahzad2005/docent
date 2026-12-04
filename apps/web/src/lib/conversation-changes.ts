@@ -58,7 +58,22 @@ export function useConversations(loaded: ConversationSummary[]): ConversationSum
       .map((id) => current.changes[id]),
     ...loaded.map(latest),
   ].filter((c): c is ConversationSummary => c !== undefined && c !== "deleted");
-  return [...all.filter((c) => c.pinned), ...all.filter((c) => !c.pinned)];
+  // As the API orders them: pinned first, then the most recently updated.
+  const newest = (a: ConversationSummary, b: ConversationSummary) =>
+    Date.parse(b.updated_at) - Date.parse(a.updated_at);
+  return [
+    ...all.filter((c) => c.pinned).sort(newest),
+    ...all.filter((c) => !c.pinned).sort(newest),
+  ];
+}
+
+/**
+ * The latest known title and pin of a Conversation changed on this page: a title bar shown
+ * again from the browser's cache (Back) starts from these, not the older ones it was given.
+ */
+export function changedConversation(id: string): ConversationSummary | undefined {
+  const change = changes[id];
+  return change === "deleted" ? undefined : change;
 }
 
 /** For tests: forget every change. */
