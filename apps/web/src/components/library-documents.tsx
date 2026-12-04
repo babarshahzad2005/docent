@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { formatDate, formatLocalTime } from "@/lib/dates";
 
 import {
+  addPage,
   deleteDocument,
   moveDocument,
   type DocumentSummary,
@@ -24,6 +25,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { AddPage } from "@/components/add-page";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { precheck, sha256 } from "@/lib/upload-checks";
@@ -483,6 +485,15 @@ export function LibraryDocuments({
       </Button>
     </>
   );
+  const pageAdder = (
+    <AddPage
+      collectionId={collection.id}
+      onAdded={(document) => {
+        setDocuments((current) => [document, ...current]);
+        setRefreshes((n) => n + 1);
+      }}
+    />
+  );
 
   const messages = (
     <>
@@ -644,9 +655,13 @@ export function LibraryDocuments({
           Docent answers questions only from documents you add. Upload PDFs,
           Word documents, Markdown, web pages (.html), or plain text to{" "}
           {personal ? `your ${collection.name} collection` : "this collection"}{" "}
-          to get started. You can choose several at once, or drop them here.
+          to get started. You can choose several at once, or drop them here, or
+          add a web page by its address.
         </p>
-        <div className="mt-2">{picker}</div>
+        <div className="mt-2 flex w-full flex-wrap justify-center gap-2">
+          {picker}
+          {pageAdder}
+        </div>
         {/* Full width, so sharing has room; its buttons centred like the rest. */}
         {settings && (
           <div className="w-full [&_[data-settings-row]]:justify-center">{settings}</div>
@@ -683,7 +698,10 @@ export function LibraryDocuments({
           </p>
           {settings && <div className="-ml-2">{settings}</div>}
         </div>
-        {picker}
+        <div className="flex flex-wrap items-end justify-end gap-2">
+          {pageAdder}
+          {picker}
+        </div>
       </div>
       {messages}
       {progress}
@@ -721,6 +739,39 @@ export function LibraryDocuments({
                 document.replacement.status === "failed")
             }
             onReplace={(file) => void uploadOne(file, { replaces: document })}
+            onFetchAgain={
+              // Pages added by their address; Documents Docent provides are credited instead.
+              document.source_url && !document.source_credit
+                ? async () => {
+                    const fetched = await addPage(
+                      collection.id,
+                      document.source_url ?? "",
+                      false,
+                      document.id,
+                    ).catch(() => null);
+                    if (!fetched?.ok) {
+                      setErrors([
+                        fetched?.message ??
+                          `${document.name} couldn’t be fetched again. Check your connection and try again.`,
+                      ]);
+                      return;
+                    }
+                    const { id, name, status, failure_reason, can_retry, resumes_at } =
+                      fetched.value;
+                    setDocuments((current) =>
+                      current.map((d) =>
+                        d.id === document.id
+                          ? {
+                              ...d,
+                              replacement: { id, name, status, failure_reason, can_retry, resumes_at },
+                            }
+                          : d,
+                      ),
+                    );
+                    setRefreshes((n) => n + 1);
+                  }
+                : undefined
+            }
             onCancelReplacement={async () => {
               const replacement = document.replacement;
               if (!replacement) return;
@@ -848,6 +899,7 @@ function DocumentRow({
   onDate,
   canReplace,
   onReplace,
+  onFetchAgain,
   onCancelReplacement,
   onRetryReplacement,
   moveTargets = [],
@@ -863,6 +915,8 @@ function DocumentRow({
   /** Whether the User may give the Document new content (GLOSSARY: Replace). */
   canReplace: boolean;
   onReplace: (file: File) => void;
+  /** For a page added by its address: fetch it again, as a new version (#115). */
+  onFetchAgain?: () => Promise<void>;
   onCancelReplacement: () => Promise<void>;
   onRetryReplacement: () => Promise<void>;
   /** Where focus goes once the Document (and so its row) is gone. */
@@ -952,6 +1006,9 @@ function DocumentRow({
           </span>
         )}
         <span className="flex items-center gap-1">
+          {canReplace && onFetchAgain && (
+            <FetchAgain name={document.name} onFetch={onFetchAgain} />
+          )}
           {canReplace && (
             <ReplaceDocument
               name={document.name}
@@ -1052,6 +1109,26 @@ function ReplaceDocument({
         Replace
       </Button>
     </>
+  );
+}
+
+/** Refreshes a page added by its address: Docent fetches it again, as a new version. */
+function FetchAgain({ name, onFetch }: { name: string; onFetch: () => Promise<void> }) {
+  const [fetching, setFetching] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`Fetch ${name} again`}
+      disabled={fetching}
+      onClick={async () => {
+        setFetching(true);
+        await onFetch();
+        setFetching(false);
+      }}
+    >
+      {fetching ? "Fetching…" : "Fetch again"}
+    </Button>
   );
 }
 

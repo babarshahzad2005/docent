@@ -7,6 +7,7 @@ import { axe } from "vitest-axe";
 import type { DocumentSummary } from "@/app/documents-actions";
 
 const actions = vi.hoisted(() => ({
+  addPage: vi.fn(),
   deleteDocument: vi.fn(),
   finishUpload: vi.fn(),
   listDocuments: vi.fn(),
@@ -762,5 +763,106 @@ describe("A Document paused for the daily limit", () => {
       () => expect(screen.getByText(/^policy.pdf is paused: .* Indexing resumes/)).toBeTruthy(),
       { timeout: 4000 },
     );
+  });
+});
+
+describe("Adding a web page by its address", () => {
+  const URL = "https://www.gov.uk/holiday-entitlement-rights";
+  const page = aDocument({
+    id: "p1",
+    name: "Holiday entitlement - GOV.UK",
+    status: "queued",
+    source_url: URL,
+  });
+
+  beforeEach(() => {
+    actions.listDocuments.mockResolvedValue({ ok: true, value: [aDocument(), page] });
+  });
+
+  it("adds the page, lists it with its progress, and returns focus to the button", async () => {
+    actions.addPage.mockResolvedValue({ ok: true, value: page });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[aDocument()]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    const field = screen.getByRole("textbox", { name: "Web page address" });
+    expect(document.activeElement).toBe(field);
+    await userEvent.type(field, `${URL}{Enter}`);
+
+    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, false);
+    const row = await screen.findByRole("listitem", { name: "Holiday entitlement - GOV.UK" });
+    expect(within(row).getByRole("link", { name: /Source/ }).getAttribute("href")).toBe(URL);
+    expect(screen.queryByRole("textbox", { name: "Web page address" })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a page" })),
+    );
+  });
+
+  it("says why a page couldn't be added, and keeps the address to fix", async () => {
+    actions.addPage.mockResolvedValue({
+      ok: false,
+      message: "intranet is on a private network. Docent can only add pages anyone can open.",
+      duplicate: false,
+    });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[aDocument()]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Web page address" }), "http://intranet/{Enter}");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("private network");
+    const field = screen.getByRole("textbox", { name: "Web page address" }) as HTMLInputElement;
+    expect(field.value).toBe("http://intranet/");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox", { name: "Web page address" })).toBeNull();
+  });
+
+  it("lets the User keep both when the collection has the page already", async () => {
+    actions.addPage
+      .mockResolvedValueOnce({
+        ok: false,
+        message: "Holiday entitlement is already in the Personal collection. Add it anyway to keep both.",
+        duplicate: true,
+      })
+      .mockResolvedValueOnce({ ok: true, value: page });
+    render(<LibraryDocuments collection={PERSONAL} initialDocuments={[aDocument()]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a page" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Web page address" }), `${URL}{Enter}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Add it anyway" }));
+
+    expect(actions.addPage).toHaveBeenLastCalledWith("c1", URL, true);
+    expect(await screen.findByRole("listitem", { name: "Holiday entitlement - GOV.UK" })).toBeTruthy();
+  });
+
+  it("fetches a page again as a new version; files and credited documents can't be", async () => {
+    const indexed = { ...page, status: "indexed" as const };
+    actions.addPage.mockResolvedValue({ ok: true, value: { ...page, id: "p2" } });
+    render(
+      <LibraryDocuments
+        collection={PERSONAL}
+        initialDocuments={[
+          indexed,
+          aDocument({ id: "d2", name: "credited.md", source_url: URL, source_credit: "GOV.UK" }),
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Fetch policy.pdf again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fetch credited.md again" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Fetch Holiday entitlement - GOV.UK again" }));
+
+    expect(actions.addPage).toHaveBeenCalledWith("c1", URL, false, "p1");
+    expect(await screen.findByText(/Replacing with Holiday entitlement - GOV.UK: waiting to be processed/)).toBeTruthy();
+  });
+
+  it("isn't offered to Viewers", () => {
+    render(
+      <LibraryDocuments
+        collection={{ ...PERSONAL, role: "viewer", is_personal: false, name: "Team" }}
+        initialDocuments={[aDocument()]}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Add a page" })).toBeNull();
   });
 });
