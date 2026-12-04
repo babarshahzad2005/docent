@@ -66,6 +66,7 @@ COVERED = {
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
     ("POST", "/answers"): "test_answers_never_cross_collections",
     ("POST", "/documents"): "test_outsiders_change_nothing",
+    ("POST", "/pages"): "test_outsiders_change_nothing",
     ("POST", "/documents/{document_id}/uploaded"): "test_outsiders_change_nothing",
     ("POST", "/documents/{document_id}/retry"): "test_outsiders_change_nothing",
     ("PATCH", "/documents/{document_id}"): "test_outsiders_change_nothing",
@@ -375,6 +376,8 @@ def test_members_of_one_collection_cant_touch_another(
         new_doc = {"collection_id": str(b), "name": "x.md", "size_bytes": 3, "sha256": "0" * 64}
         attempts: list[tuple[str, str, dict[str, object] | None, int]] = [
             ("POST", "/documents", new_doc, 404),
+            # Refused before anything is fetched: the address is never even looked up.
+            ("POST", "/pages", {"collection_id": str(b), "url": "https://example.org/"}, 404),
             ("POST", f"/documents/{doc}/uploaded", None, 404),
             ("POST", f"/documents/{doc}/retry", None, 404),
             ("PATCH", f"/documents/{doc}", {"effective_date": "2001-01-01"}, 404),
@@ -488,6 +491,7 @@ def test_outsiders_change_nothing(
         new_doc = {"collection_id": str(a), "name": "x.md", "size_bytes": 3, "sha256": "0" * 64}
         attempts: list[tuple[str, str, dict[str, object] | None, set[int]]] = [
             ("POST", "/documents", new_doc, {404}),
+            ("POST", "/pages", {"collection_id": str(a), "url": "https://example.org/"}, {404}),
             ("POST", f"/documents/{doc}/uploaded", None, {404}),
             ("POST", f"/documents/{doc}/retry", None, {404}),
             ("PATCH", f"/documents/{doc}", {"effective_date": "2001-01-01"}, {404}),

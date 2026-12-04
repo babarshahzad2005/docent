@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
 
-from docent_api import ingestion, main
+from docent_api import documents, ingestion, main
 from docent_api.auth import AuthUser, current_user
 from docent_api.db import get_connection
 from docent_api.documents import (
@@ -23,6 +23,7 @@ from docent_api.documents import (
     NotAllowed,
     NotRetryable,
     UploadRejected,
+    add_page,
     delete_document,
     finish_upload,
     list_documents,
@@ -47,6 +48,7 @@ from docent_api.providers.base import (
 )
 from docent_api.scheduler import set_trigger_token
 from docent_api.storage import FileMissing, SignedUpload, StorageError, get_file_store
+from docent_api.web_pages import FetchedPage, PageUnavailable
 
 POLICY = b"# Leave\n\n## Carry-over\n\nUp to 10 days.\n\n## Footer\n\nCompany confidential.\n"
 
@@ -57,6 +59,9 @@ class FakeStore:
 
     def signed_upload(self, path: str) -> SignedUpload:
         return SignedUpload(bucket="documents", path=path, token=f"token-for-{path}")
+
+    def upload(self, path: str, data: bytes) -> None:
+        self.files[path] = data
 
     def download(self, path: str) -> bytes:
         if path not in self.files:
@@ -1568,3 +1573,166 @@ def test_answer_log_entries_past_90_days_are_deleted_and_newer_ones_kept(
     conn.commit()
 
     assert [row["days"] for row in ages] == [89]
+
+
+# --- Adding web pages by their address (#115) -----------------------------------------------
+
+HOURS = (
+    b"<html><head><title>Opening  hours | Example</title></head>"
+    b"<body><nav>Home</nav><h1>Hours</h1><p>The office opens at 9 on weekdays.</p></body></html>"
+)
+
+
+class FakeWeb:
+    """Serves canned pages by address; counts what it was asked to fetch."""
+
+    def __init__(self, pages: dict[str, bytes], charset: str | None = None) -> None:
+        self.pages = pages
+        self.charset = charset
+        self.fetched: list[str] = []
+
+    def __call__(self, url: str) -> FetchedPage:
+        self.fetched.append(url)
+        if url not in self.pages:
+            raise PageUnavailable("example.org has no page at that address.")
+        return FetchedPage(url=url, data=self.pages[url], charset=self.charset)
+
+
+URL = "https://example.org/hours"
+
+
+def test_a_page_is_added_by_its_address_named_after_its_title(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    web = FakeWeb({URL: HOURS})
+    document = add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
+    conn.commit()
+
+    assert document.name == "Opening hours | Example"
+    assert document.source_url == URL
+    assert document.status == "queued"
+    assert store.files[f"{personal(conn, user)}/{document.id}.html"] == HOURS
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+    assert status(conn, document.id) == ("indexed", None)
+    assert [c["content"] for c in chunks(conn, document.id)] == [
+        "The office opens at 9 on weekdays."
+    ]
+
+
+def test_the_servers_declared_encoding_is_kept_with_the_page(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    page = b"<title>Caf\xe9</title><p>Caf\xe9 hours</p>"
+
+    document = add_page(
+        conn,
+        store,
+        user.id,
+        personal(conn, user),
+        URL,
+        fetch=FakeWeb({URL: page}, charset="windows-1252"),
+    )
+
+    assert document.name == "Café"
+
+
+def test_viewers_cant_add_pages_and_nothing_is_fetched(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    viewer = AuthUser(id=uuid4(), email="viewer@example.com")
+    ensure_user(conn, viewer)
+    conn.execute(
+        "insert into app.memberships (collection_id, user_id, role) values (%s, %s, 'viewer')",
+        (personal(conn, user), viewer.id),
+    )
+    conn.commit()
+    web = FakeWeb({URL: HOURS})
+
+    with pytest.raises(NotAllowed):
+        add_page(conn, store, viewer.id, personal(conn, user), URL, fetch=web)
+    assert web.fetched == []
+
+
+@pytest.mark.parametrize(
+    ("pages", "reason"),
+    [
+        ({}, "has no page at that address"),
+        ({URL: b"<html><body><script>render()</script></body></html>"}, "No text was found"),
+    ],
+    ids=["unreachable", "built-by-javascript"],
+)
+def test_a_page_that_cant_be_added_is_refused_with_its_reason(
+    conn: Connection[DictRow],
+    store: FakeStore,
+    user: AuthUser,
+    pages: dict[str, bytes],
+    reason: str,
+) -> None:
+    with pytest.raises(UploadRejected, match=reason):
+        add_page(conn, store, user.id, personal(conn, user), URL, fetch=FakeWeb(pages))
+    assert store.files == {}
+
+
+def test_the_same_page_twice_is_flagged_unless_both_are_kept(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    web = FakeWeb({URL: HOURS})
+    add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
+    conn.commit()
+
+    with pytest.raises(DuplicateDocument, match="Add it anyway to keep both"):
+        add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
+    add_page(conn, store, user.id, personal(conn, user), URL, allow_duplicate=True, fetch=web)
+
+
+def test_fetching_a_page_again_replaces_it_and_a_file_in_its_place_has_no_address(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    collection = personal(conn, user)
+    first = add_page(conn, store, user.id, collection, URL, fetch=FakeWeb({URL: HOURS}))
+    conn.commit()
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+
+    updated = HOURS.replace(b"at 9", b"at 8")
+    web = FakeWeb({URL: updated})
+    add_page(conn, store, user.id, collection, URL, replaces=first.id, fetch=web)
+    conn.commit()
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+    [document] = [d for d in list_documents(conn, user.id) if d.id == first.id]
+    assert document.source_url == URL
+    assert "opens at 8" in chunks(conn, first.id)[-1]["content"]
+
+    new, target = start_upload(conn, store, user.id, collection, "hours.md", 10, replaces=first.id)
+    store.files[target.path] = b"# Hours\n\nOpen at 7."
+    finish_upload(conn, user.id, new.id)
+    conn.commit()
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+    [document] = [d for d in list_documents(conn, user.id) if d.id == first.id]
+    assert (document.name, document.source_url) == ("hours.md", None)
+
+
+def test_the_page_endpoint_adds_a_page_or_explains_why_not(
+    client: TestClient, conn: Connection[DictRow], user: AuthUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(documents, "fetch_page", FakeWeb({URL: HOURS}))
+    collection = str(personal(conn, user))
+
+    added = client.post("/pages", json={"collection_id": collection, "url": URL})
+    refused = client.post("/pages", json={"collection_id": collection, "url": URL + "/gone"})
+
+    assert added.status_code == 201
+    assert (added.json()["name"], added.json()["source_url"]) == ("Opening hours | Example", URL)
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "example.org has no page at that address."
+
+
+def test_fetching_an_unchanged_page_again_says_so(
+    conn: Connection[DictRow], store: FakeStore, user: AuthUser
+) -> None:
+    web = FakeWeb({URL: HOURS})
+    first = add_page(conn, store, user.id, personal(conn, user), URL, fetch=web)
+    conn.commit()
+    run_batch(conn, store, FakeEmbedder(), seconds=240)
+
+    with pytest.raises(UploadRejected, match="hasn’t changed since Docent last fetched it"):
+        add_page(conn, store, user.id, personal(conn, user), URL, replaces=first.id, fetch=web)

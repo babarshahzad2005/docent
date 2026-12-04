@@ -65,6 +65,7 @@ from docent_api.documents import (
     NotMovable,
     NotRetryable,
     UploadRejected,
+    add_page,
     delete_document,
     finish_upload,
     list_documents,
@@ -173,6 +174,17 @@ class NewDocument(BaseModel):
     """Keep both when the Collection already has a Document with the same content."""
     replaces: UUID | None = None
     """Replace this Document with the file: it keeps answering until the new one is indexed."""
+
+
+class NewPage(BaseModel):
+    collection_id: UUID
+    url: str = Field(max_length=2000)
+    """The page's address; `https://` is assumed when it has none."""
+    allow_duplicate: bool = False
+    """Keep both when the Collection already has a Document with the same content."""
+    replaces: UUID | None = None
+    """Replace this Document with the page, as a file replaces one: fetch a page again to
+    refresh it."""
 
 
 class UploadTarget(BaseModel):
@@ -769,6 +781,47 @@ def new_document(body: NewDocument, user: User, conn: Db, files: Files) -> Start
         document=document,
         upload=UploadTarget(bucket=upload.bucket, path=upload.path, token=upload.token),
     )
+
+
+@app.post(
+    "/pages",
+    operation_id="addPage",
+    tags=["documents"],
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "The page can't be fetched or read, or breaks an upload rule"},
+        409: {"description": "The Collection already has a Document with this content"},
+    },
+)
+def new_page(body: NewPage, user: User, conn: Db, files: Files) -> DocumentSummary:
+    """Add a web page by its address: fetched now, then indexed like an uploaded HTML file."""
+    try:
+        return add_page(
+            conn,
+            files,
+            user.id,
+            body.collection_id,
+            body.url,
+            allow_duplicate=body.allow_duplicate,
+            replaces=body.replaces,
+        )
+    except UploadRejected as rejected:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(rejected)) from None
+    except DuplicateDocument as duplicate:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(duplicate)) from None
+    except NotAMemberOf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _COLLECTION_NOT_FOUND) from None
+    except NotAllowed:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _CANT_EDIT) from None
+    except DocumentNotFound:  # the Document to replace
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That document doesn’t exist.") from None
+    except ForeignKeyViolation:  # its Collection was deleted meanwhile
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _COLLECTION_NOT_FOUND) from None
+    except StorageError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "File storage isn’t answering right now. Try again in a minute.",
+        ) from None
 
 
 @app.post("/documents/{document_id}/uploaded", operation_id="finishUpload", tags=["documents"])

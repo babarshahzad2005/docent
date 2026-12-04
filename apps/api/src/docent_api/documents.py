@@ -5,18 +5,24 @@ Adding a Document takes two steps, because the file goes straight from the brows
 the Document to ingestion once the browser reports the file is stored.
 """
 
+import codecs
+import hashlib
 import math
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import PurePosixPath
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from psycopg import Connection, errors
 from psycopg.rows import DictRow
 from pydantic import BaseModel
 
+from docent_api.extraction import UnreadableDocument, extract_html, html_title
 from docent_api.storage import FileStore, SignedUpload, StorageError
+from docent_api.web_pages import FetchedPage, PageUnavailable, fetch_page
 
 DocumentStatus = Literal["uploading", "queued", "parsing", "embedding", "indexed", "failed"]
 
@@ -35,6 +41,7 @@ FILE_TYPES = {
 }
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
+_CHARSET_NAME = re.compile(r"[^A-Za-z0-9._:-]")  # what may appear in a charset's name
 
 
 # A Document still being processed whose next try is further off than this is paused until the
@@ -188,6 +195,120 @@ def start_upload(
         raise UploadRejected(f"{name} couldn\u2019t be checked. Reload the page and try again.")
 
     _require_editor(conn, user_id, collection_id)
+    _check_room(conn, user_id, collection_id, name, size_bytes, sha256, allow_duplicate, replaces)
+
+    document_id = uuid4()
+    # Signing first keeps the network call out of the database transaction.
+    upload = store.signed_upload(f"{collection_id}/{document_id}{extension}")
+    try:
+        row = _insert(
+            conn,
+            document_id,
+            collection_id,
+            user_id,
+            name,
+            size_bytes,
+            upload.path,
+            sha256,
+            replaces,
+        )
+    except errors.UniqueViolation as error:  # another replacement started meanwhile
+        raise UploadRejected(f"{name}: this document is already being replaced.") from error
+    assert row is not None
+    return DocumentSummary.model_validate(row), upload
+
+
+def add_page(
+    conn: Connection[DictRow],
+    store: FileStore,
+    user_id: UUID,
+    collection_id: UUID,
+    url: str,
+    allow_duplicate: bool = False,
+    replaces: UUID | None = None,
+    fetch: Callable[[str], FetchedPage] | None = None,
+) -> DocumentSummary:
+    """Add the web page at `url` (#115): fetched now, as a snapshot, stored as an HTML file and
+    queued like an upload, named after its title, with its address as its source.
+
+    Only Editors can make the server fetch anything; the page must be readable, and counts
+    against the same limits as an uploaded file. With `replaces`, it is a new version of that
+    Document: replacing a page with its own address again refreshes it.
+    """
+    _require_editor(conn, user_id, collection_id)
+    current = _editable(conn, user_id, replaces) if replaces is not None else None
+    conn.commit()  # no transaction is held open while the page arrives
+    try:
+        page = (fetch or fetch_page)(url)
+    except PageUnavailable as unavailable:
+        raise UploadRejected(str(unavailable)) from None
+    data = page.data
+    if page.charset and not data.startswith(
+        (codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+    ):
+        # The server's declared encoding, ahead of the page's own, as browsers rank them.
+        data = f'<meta charset="{_CHARSET_NAME.sub("", page.charset)}">'.encode("ascii") + data
+    try:
+        extract_html(data)
+    except UnreadableDocument as unreadable:
+        raise UploadRejected(str(unreadable)) from None
+    parts = urlsplit(page.url)
+    name = clean_name(html_title(data) or f"{parts.hostname}{parts.path}".rstrip("/"))
+    sha256 = hashlib.sha256(data).hexdigest()
+    if current is not None and current["content_hash"] == sha256:
+        raise UploadRejected(f"{current['name']} hasn’t changed since Docent last fetched it.")
+    _check_room(
+        conn,
+        user_id,
+        collection_id,
+        name,
+        len(data),
+        sha256,
+        allow_duplicate,
+        replaces,
+        keep_both="Add it anyway to keep both.",
+    )
+
+    document_id = uuid4()
+    path = f"{collection_id}/{document_id}.html"
+    try:
+        row = _insert(
+            conn,
+            document_id,
+            collection_id,
+            user_id,
+            name,
+            len(data),
+            path,
+            sha256,
+            replaces,
+            source_url=page.url,
+        )
+    except errors.UniqueViolation as error:  # another replacement started meanwhile
+        raise UploadRejected(f"{name}: this document is already being replaced.") from error
+    assert row is not None
+    try:
+        store.upload(path, data)
+    except StorageError:
+        conn.rollback()  # no Document is left waiting for a file that never arrived
+        raise
+    queued = _queue(conn, document_id, "uploading", reset_attempts=False)
+    return queued or DocumentSummary.model_validate(row)
+
+
+def _check_room(
+    conn: Connection[DictRow],
+    user_id: UUID,
+    collection_id: UUID,
+    name: str,
+    size_bytes: int,
+    sha256: str | None,
+    allow_duplicate: bool,
+    replaces: UUID | None,
+    keep_both: str = "Upload it anyway to keep both.",
+) -> None:
+    """The checks every new file or page passes: what it replaces can be replaced, it fits in
+    the User's 100 MB, and the Collection doesn't have it already (unless they keep both)."""
     if replaces is not None:
         current = _replaceable(conn, user_id, replaces, collection_id)
         if sha256 is not None and current["content_hash"] == sha256:
@@ -214,20 +335,8 @@ def start_upload(
         if existing is not None:
             raise DuplicateDocument(
                 f"{name} is already in the {existing['collection']} collection as "
-                f"{existing['name']}. Upload it anyway to keep both."
+                f"{existing['name']}. {keep_both}"
             )
-
-    document_id = uuid4()
-    # Signing first keeps the network call out of the database transaction.
-    upload = store.signed_upload(f"{collection_id}/{document_id}{extension}")
-    try:
-        row = _insert(
-            conn, document_id, collection_id, user_id, name, size_bytes, upload, sha256, replaces
-        )
-    except errors.UniqueViolation as error:  # another replacement started meanwhile
-        raise UploadRejected(f"{name}: this document is already being replaced.") from error
-    assert row is not None
-    return DocumentSummary.model_validate(row), upload
 
 
 def _insert(
@@ -237,18 +346,19 @@ def _insert(
     user_id: UUID,
     name: str,
     size_bytes: int,
-    upload: SignedUpload,
+    path: str,
     sha256: str | None,
     replaces: UUID | None,
+    source_url: str | None = None,
 ) -> DictRow | None:
     with conn.transaction():
         return conn.execute(
             f"""
             insert into app.documents as d
                 (id, collection_id, uploaded_by, name, size_bytes, storage_path, content_hash,
-                 replaces_id)
+                 replaces_id, source_url)
             values (%(id)s, %(collection_id)s, %(user_id)s, %(name)s, %(size)s, %(path)s,
-                    %(sha256)s, %(replaces)s)
+                    %(sha256)s, %(replaces)s, %(source_url)s)
             returning {_SUMMARY_COLUMNS}
             """,
             {
@@ -257,9 +367,10 @@ def _insert(
                 "user_id": user_id,
                 "name": name,
                 "size": size_bytes,
-                "path": upload.path,
+                "path": path,
                 "sha256": sha256,
                 "replaces": replaces,
+                "source_url": source_url,
             },
         ).fetchone()
 
