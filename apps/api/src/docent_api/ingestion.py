@@ -332,7 +332,7 @@ def _replace(conn: Connection[DictRow], version_id: UUID, document_id: UUID) -> 
     new = conn.execute(
         """
         delete from app.documents where id = %s
-        returning name, size_bytes, storage_path, content_hash, uploaded_by
+        returning name, size_bytes, storage_path, content_hash, uploaded_by, source_url
         """,
         (version_id,),
     ).fetchone()
@@ -343,6 +343,11 @@ def _replace(conn: Connection[DictRow], version_id: UUID, document_id: UUID) -> 
         update app.documents
         set name = %(name)s, size_bytes = %(size)s, storage_path = %(path)s,
             content_hash = %(hash)s, uploaded_by = %(by)s,
+            -- A page added from a link takes its new address; a file in its place has none.
+            -- Documents Docent provides (credited) keep where they were published.
+            source_url = coalesce(
+                %(source_url)s, case when source_credit is null then null else source_url end
+            ),
             status = 'indexed', failure_reason = null, failure_retryable = false,
             locked_until = null, updated_at = now()
         where id = %(id)s
@@ -353,6 +358,7 @@ def _replace(conn: Connection[DictRow], version_id: UUID, document_id: UUID) -> 
             "path": new["storage_path"],
             "hash": new["content_hash"],
             "by": new["uploaded_by"],
+            "source_url": new["source_url"],
             "id": document_id,
         },
     )
@@ -446,7 +452,8 @@ class _DocumentWorker:
                 f"Your documents now use {megabytes(used)}, over your 100 MB. Delete documents "
                 "you no longer need, then upload this one again."
             )
-        file_type = FILE_TYPES.get(PurePosixPath(self.document["name"]).suffix.lower())
+        # By the stored file's type: a page added from a link is named after its title.
+        file_type = FILE_TYPES.get(PurePosixPath(self.document["storage_path"]).suffix.lower())
         if file_type is None:
             raise _Unprocessable("Docent can't read this type of document.")
         try:

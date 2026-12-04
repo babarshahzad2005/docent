@@ -996,6 +996,43 @@
         "title": "NewOwner",
         "type": "object"
       },
+      "NewPage": {
+        "properties": {
+          "allow_duplicate": {
+            "default": false,
+            "title": "Allow Duplicate",
+            "type": "boolean"
+          },
+          "collection_id": {
+            "format": "uuid",
+            "title": "Collection Id",
+            "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
+          },
+          "url": {
+            "maxLength": 2000,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_id",
+          "url"
+        ],
+        "title": "NewPage",
+        "type": "object"
+      },
       "PassageOut": {
         "properties": {
           "after": {
@@ -3228,6 +3265,59 @@
         "summary": "Rate",
         "tags": [
           "answers"
+        ]
+      }
+    },
+    "/pages": {
+      "post": {
+        "description": "Add a web page by its address: fetched now, then indexed like an uploaded HTML file.",
+        "operationId": "addPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The page can't be fetched or read, or breaks an upload rule"
+          },
+          "409": {
+            "description": "The Collection already has a Document with this content"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "New Page",
+        "tags": [
+          "documents"
         ]
       }
     },

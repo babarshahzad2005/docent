@@ -572,6 +572,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Page
+         * @description Add a web page by its address: fetched now, then indexed like an uploaded HTML file.
+         */
+        post: operations["addPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/passages/{chunk_id}": {
         parameters: {
             query?: never;
@@ -1093,6 +1113,23 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** NewPage */
+        NewPage: {
+            /**
+             * Allow Duplicate
+             * @default false
+             */
+            allow_duplicate: boolean;
+            /**
+             * Collection Id
+             * Format: uuid
+             */
+            collection_id: string;
+            /** Replaces */
+            replaces?: string | null;
+            /** Url */
+            url: string;
         };
         /** PassageOut */
         PassageOut: {
@@ -2627,6 +2664,53 @@ export interface operations {
                 content?: never;
             };
             /** @description The answer is still being saved; try again in a moment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    addPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPage"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSummary"];
+                };
+            };
+            /** @description The page can't be fetched or read, or breaks an upload rule */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Collection already has a Document with this content */
             409: {
                 headers: {
                     [name: string]: unknown;

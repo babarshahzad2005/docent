@@ -626,6 +626,16 @@ def extract_html(data: bytes) -> list[Block]:
     return blocks
 
 
+def html_title(data: bytes) -> str | None:
+    """The page's `<title>`, its spacing tidied, or None when it has none."""
+    try:
+        root = lxml.html.document_fromstring(_XML_DECLARATION.sub("", _decode_html(data)))
+    except (etree.ParserError, ValueError, UnreadableDocument):
+        return None
+    title = " ".join((root.findtext(".//title") or "").split())
+    return title or None
+
+
 def _decode_html(data: bytes) -> str:
     """The page's text, in the encoding a browser would choose: a byte order mark, then a
     declared charset, then UTF-8, then Windows-1252."""
