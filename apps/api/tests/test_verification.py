@@ -371,3 +371,27 @@ def test_an_unmarked_answer_quoting_a_table_gets_its_citation() -> None:
 
     assert verification.attached
     assert [c.number for c in verification.claims[0].citations] == [1]
+
+
+def test_prose_beside_a_table_still_needs_its_parts_in_order() -> None:
+    passage = (
+        "Sick pay is not paid for the first three days. Holiday pay is paid from day one.\n\n"
+        + RATES
+    )
+    verification = verify(
+        "Holiday pay is not paid [1].", [(1, "holiday pay … is not paid")], [passage]
+    )
+
+    assert [c.verified for c in verification.claims[0].citations] == [False]
+
+
+def test_a_word_or_web_page_table_quote_verifies_too() -> None:
+    # Extraction writes their rows as "a | b | c", each a paragraph of its own.
+    passage = " | 21 and over | 18 to 20\n\nApril 2026 | £12.71 | £10.85"
+    verification = verify(
+        "From April 2026 it is £12.71 an hour [1].",
+        [(1, "April 2026 | £12.71 … 21 and over")],
+        [passage],
+    )
+
+    assert [c.verified for c in verification.claims[0].citations] == [True]
