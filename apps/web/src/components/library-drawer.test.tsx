@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Activity } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
 
 import { LibraryDrawer } from "./library-drawer";
-
-const navigation = vi.hoisted(() => ({ pathname: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 
 afterEach(cleanup);
 
@@ -71,25 +69,24 @@ describe("LibraryDrawer", () => {
     expect(nav.className).toContain("min-h-0");
   });
 
-  it("closes when the page changes without a link, like a new collection opening or Back", async () => {
+  it("is closed when its page comes back, after being left while it was open", async () => {
+    // cacheComponents keeps a page left behind, hidden, as it was; Back shows it again.
     const user = userEvent.setup();
-    navigation.pathname = "/";
-    const drawer = (
-      <LibraryDrawer>
-        <a href="#collections">Collections</a>
-      </LibraryDrawer>
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <LibraryDrawer>
+          <a href="#collections">Collections</a>
+        </LibraryDrawer>
+      </Activity>
     );
-    const { rerender } = render(drawer);
+    const { rerender } = render(page("visible"));
 
     await user.click(screen.getByRole("button", { name: "Open library" }));
     await screen.findByRole("dialog", { name: "Library" });
 
-    navigation.pathname = "/collections/new-one";
-    rerender(
-      <LibraryDrawer>
-        <a href="#collections">Collections</a>
-      </LibraryDrawer>,
-    );
+    rerender(page("hidden"));
+    rerender(page("visible"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Open library" })).toBeTruthy();
   });
 });
