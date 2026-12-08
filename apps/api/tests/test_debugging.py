@@ -84,7 +84,11 @@ def test_a_viewer_of_a_shared_collection_does_not_see_it(
 
 
 def visitors_answer(conn: Connection[DictRow], reader: AuthUser, demo: bool) -> tuple[UUID, UUID]:
-    """A Visitor's answer from the reader's Collection, made the Demo Collection or not."""
+    """A Visitor's answer from a Collection of the reader's, made the Demo Collection or not.
+    (Personal Collections are never public, so the Document moves to a team one.)"""
+    team = create_collection(conn, reader.id, "Team").id
+    conn.execute("update app.documents set collection_id = %s", (team,))
+    conn.execute("update app.chunks set collection_id = %s", (team,))
     collection = conn.execute("select collection_id, id from app.documents limit 1").fetchone()
     assert collection is not None
     chunk = conn.execute(
