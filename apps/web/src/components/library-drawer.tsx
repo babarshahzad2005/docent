@@ -2,7 +2,7 @@
 
 import { MenuIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -10,16 +10,13 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 /** Below 1024px the Library navigation lives in a drawer. The trigger is touch-sized (44px). */
 export function LibraryDrawer({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  // Any move to another page closes it: a link, a new Collection opening, or Back.
-  const pathname = usePathname();
-  const [at, setAt] = useState(pathname);
-  if (pathname !== at) {
-    setAt(pathname);
-    setOpen(false);
-  }
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
+      {/* The page's address is only known once rendering reaches the browser. */}
+      <Suspense fallback={null}>
+        <CloseOnPageChange close={() => setOpen(false)} />
+      </Suspense>
       <SheetTrigger
         render={<Button variant="ghost" size="icon-lg" aria-label="Open library" />}
       >
@@ -43,4 +40,16 @@ export function LibraryDrawer({ children }: { children: ReactNode }) {
       </SheetContent>
     </Sheet>
   );
+}
+
+/** Any move to another page closes the drawer: a link, a new Collection opening, or Back. */
+function CloseOnPageChange({ close }: { close: () => void }) {
+  const pathname = usePathname();
+  const shown = useRef(pathname);
+  useEffect(() => {
+    if (pathname === shown.current) return;
+    shown.current = pathname;
+    close();
+  }, [pathname, close]);
+  return null;
 }
