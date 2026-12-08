@@ -127,7 +127,7 @@ function Details({ debug }: { debug: AnswerDebug }) {
             <thead className="text-muted-foreground">
               <tr>
                 <th scope="col" className="py-1 pr-3 font-medium">Source</th>
-                <th scope="col" className="py-1 pr-3 font-medium">Passage</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Document</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Meaning rank</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Keyword rank</th>
                 <th scope="col" className="py-1 pr-3 font-medium">Score</th>
