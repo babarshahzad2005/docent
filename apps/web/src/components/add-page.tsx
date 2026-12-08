@@ -23,18 +23,27 @@ export function AddPage({
   button: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [open, setOpen] = useState(false);
+  // Focus returns to the button once it is back on the page: an animation frame can come
+  // before React has put it back on a busy machine, and then focus would be lost.
+  const returning = useRef(false);
+  useEffect(() => {
+    if (!open && returning.current) {
+      returning.current = false;
+      button.current?.focus();
+    }
+  }, [open, button]);
+  const close = () => {
+    returning.current = true;
+    setOpen(false);
+  };
   return open ? (
     <PageForm
       collectionId={collectionId}
       onAdded={(document) => {
-        setOpen(false);
+        close();
         onAdded(document);
-        requestAnimationFrame(() => button.current?.focus());
       }}
-      onCancel={() => {
-        setOpen(false);
-        requestAnimationFrame(() => button.current?.focus());
-      }}
+      onCancel={close}
     />
   ) : (
     <Button ref={button} size="lg" variant="outline" onClick={() => setOpen(true)}>
