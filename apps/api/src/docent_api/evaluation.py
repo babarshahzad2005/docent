@@ -47,11 +47,12 @@ from docent_api.answers import (
     SYSTEM_PROMPT,
     _weak_retrieval,
     build_prompt,
+    check_conflict,
     cited_numbers,
     is_decline,
     normalize_citations,
 )
-from docent_api.conflicts import notice, split_disagreements
+from docent_api.conflicts import notice, split_disagreements, to_compare
 from docent_api.providers.base import (
     Generator,
     Message,
@@ -331,7 +332,14 @@ async def _answer(
         return
     result.answered, result.outcome, result.answer = True, "answered", verification.answer
     # As shown: only versions whose Citations survived verification (answers._verify).
-    versions = notice(disagreements, passages, cited_numbers(verification.answer, len(passages)))
+    cited = cited_numbers(verification.answer, len(passages))
+    versions = notice(disagreements, passages, cited)
+    if versions is None and to_compare(passages, cited):  # as the live path (#67)
+        await pace.wait()
+        try:
+            versions = await check_conflict(generator, item.question, passages, cited)
+        except ProviderError:  # as live: the answer stands without the notice
+            versions = None
     result.notice_documents = [v.document_name for v in versions] if versions else []
     await _judge(result, verification.answer, passages, judge)
 

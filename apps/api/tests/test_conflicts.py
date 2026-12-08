@@ -1,9 +1,19 @@
 """When Documents disagree (#48): reading the model's list, and the notice it becomes."""
 
+import asyncio
+from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from uuid import uuid4
 
-from docent_api.conflicts import notice, split_disagreements
+from docent_api.answers import check_conflict
+from docent_api.conflicts import (
+    CHECK_TOP,
+    checked_entries,
+    notice,
+    split_disagreements,
+    to_compare,
+)
+from docent_api.providers.base import GenerationEvent, Message, TextDelta
 from docent_api.retrieval import Passage
 from docent_api.verification import QuoteFilter, split_answer
 
@@ -125,3 +135,86 @@ def test_a_line_starting_with_disagreement_is_answer_text() -> None:
 
     assert streamed.strip() == "Disagreement between the two guides is about accrual [1]."
     assert split_disagreements(raw)[1] == []
+
+
+# The dedicated check (#67)
+
+CURRENT = uuid4()
+
+
+class Replies:
+    """A model that replies `text` and records what it was shown."""
+
+    name = "fake:model"
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.shown: list[str] = []
+
+    async def generate(
+        self,
+        system: str,
+        messages: Sequence[Message],
+        max_output_tokens: int = 1024,
+        temperature: float | None = None,
+    ) -> AsyncIterator[GenerationEvent]:
+        self.shown.append(messages[-1].content)
+        yield TextDelta(self.text)
+
+
+def test_the_check_compares_cited_passages_with_another_dated_document_near_the_top() -> None:
+    assert to_compare(PASSAGES, {1, 3}) == [1, 2]
+
+
+def test_no_check_without_a_document_of_another_date() -> None:
+    same_date = [*PASSAGES[:1], PASSAGES[2]]
+    assert to_compare(same_date, {1}) == []
+    undated = [PASSAGES[0], passage(GUIDANCE, "notes.md", "Some text here.", None)]  # type: ignore[arg-type]
+    assert to_compare(undated, {1}) == []
+
+
+def test_a_document_further_down_than_the_top_is_not_compared() -> None:
+    filler = [
+        passage(REFORMS, "reforms-2024.md", f"Filler {n}.", date(2024, 1, 1))
+        for n in range(CHECK_TOP)
+    ]
+    far = [*filler, PASSAGES[1]]
+    assert to_compare(far, {1}) == []
+
+
+def test_a_cited_document_of_another_date_is_compared_wherever_it_is() -> None:
+    filler = [
+        passage(REFORMS, "reforms-2024.md", f"Filler {n}.", date(2024, 1, 1))
+        for n in range(CHECK_TOP)
+    ]
+    current = passage(CURRENT, "current.md", "Leave accrues as hours are worked.", date(2026, 1, 1))
+    assert to_compare([*filler, current, PASSAGES[1]], {CHECK_TOP + 1}) == [1, CHECK_TOP + 1]
+
+
+def test_the_reply_is_read_only_for_passages_the_check_was_shown() -> None:
+    raw = '[1] "12.07% of hours worked"\n\n[2] "at least 5.6 weeks"\n[3] "rolled-up pay"\nchatter'
+    assert checked_entries(raw, [1, 2]) == [
+        (1, "12.07% of hours worked"),
+        (2, "at least 5.6 weeks"),
+    ]
+    assert checked_entries("NONE", [1, 2]) == []
+
+
+def test_a_disagreement_the_check_finds_becomes_the_notice() -> None:
+    model = Replies('[1] "12.07% of hours worked"\n[2] "at least 5.6 weeks"')
+    versions = asyncio.run(check_conflict(model, "How is leave worked out?", PASSAGES, {1}))
+    assert versions is not None
+    assert [v.document_name for v in versions] == ["reforms-2024.md", "guidance-2019.pdf"]
+    assert "[2] Source" in model.shown[0] and "[3] Source" not in model.shown[0]
+
+
+def test_no_notice_when_the_check_finds_no_disagreement_or_misquotes() -> None:
+    assert asyncio.run(check_conflict(Replies("NONE"), "q", PASSAGES, {1})) is None
+    misquoted = Replies('[1] "12.07% of hours worked"\n[2] "at most 4 weeks"')
+    assert asyncio.run(check_conflict(misquoted, "q", PASSAGES, {1})) is None
+
+
+def test_no_call_when_there_is_nothing_to_compare() -> None:
+    model = Replies("NONE")
+    assert asyncio.run(check_conflict(model, "q", PASSAGES[:1], {1})) is None
+    assert model.shown == []

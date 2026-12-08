@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,8 +30,16 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
 from docent_api.api_keys import use_api_key
+from docent_api.conflicts import (
+    CHECK_SYSTEM,
+    Version,
+    as_records,
+    checked_entries,
+    notice,
+    split_disagreements,
+    to_compare,
+)
 from docent_api.conflicts import INSTRUCTIONS as CONFLICT_INSTRUCTIONS
-from docent_api.conflicts import Version, as_records, notice, split_disagreements
 from docent_api.db import get_pool
 from docent_api.limits import check_api_key, check_visitor
 from docent_api.providers.base import (
@@ -214,12 +222,37 @@ def build_prompt(question: str, passages: Sequence[Passage]) -> str:
     A Document can't close its quotes or break its source line, so it can't pose as another
     passage or as the question.
     """
-    quoted = "\n\n".join(
+    return f"Passages:\n\n{_quoted(enumerate(passages, start=1))}\n\nQuestion: {question}"
+
+
+def _quoted(numbered: Iterable[tuple[int, Passage]]) -> str:
+    return "\n\n".join(
         f"[{number}] Source: {_one_line(passage.source)}{_effective(passage)}\n{_FENCE}\n"
         f"{passage.content.replace(_FENCE, _FENCE_STANDIN)}\n{_FENCE}"
-        for number, passage in enumerate(passages, start=1)
+        for number, passage in numbered
     )
-    return f"Passages:\n\n{quoted}\n\nQuestion: {question}"
+
+
+async def check_conflict(
+    generator: Generator, question: str, passages: Sequence[Passage], cited: Collection[int]
+) -> list[Version] | None:
+    """When the answer named no disagreement but was given a passage from a Document of
+    another date near the top, ask once whether they disagree (#67): the notice, or None.
+    Each value must still be in its passage, as quoted."""
+    numbers = to_compare(passages, cited)
+    if not numbers:
+        return None
+    shown = _quoted((n, passages[n - 1]) for n in numbers)
+    raw = ""
+    async for event in generator.generate(
+        CHECK_SYSTEM,
+        [Message("user", f"Passages:\n\n{shown}\n\nQuestion: {question}")],
+        max_output_tokens=MAX_ANSWER_TOKENS,
+        temperature=0,
+    ):
+        if isinstance(event, TextDelta):
+            raw += event.text
+    return notice(checked_entries(raw, numbers), passages)
 
 
 def _effective(passage: Passage) -> str:
@@ -415,6 +448,16 @@ async def answer(
                 turn.answer += rest
                 yield Delta(rest)
             outcome = _verify(turn)
+            if outcome == "answered" and turn.conflict is None:
+                try:
+                    turn.conflict = await check_conflict(
+                        generator,
+                        turn.standalone,
+                        turn.passages,
+                        cited_numbers(turn.answer, len(turn.passages)),
+                    )
+                except ProviderError as error:  # the answer stands without the notice
+                    logger.warning("conflict check failed for %s: %s", turn.message_id, error)
             status = "complete"
         verification = turn.verification
         turn.cited = (
