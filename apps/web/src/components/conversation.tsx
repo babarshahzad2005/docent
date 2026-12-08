@@ -251,7 +251,7 @@ export function Conversation({
 
   return (
     <div className="flex flex-1">
-      <div className="mx-auto flex w-full max-w-[40rem] min-w-0 flex-1 flex-col gap-10 px-4 py-8">
+      <div className="mx-auto flex w-full max-w-[40rem] min-w-0 flex-1 flex-col gap-10 px-4 pt-8">
         {intro}
         {turns.map((turn, index) => (
           <TurnView
@@ -289,7 +289,7 @@ export function Conversation({
         <p aria-live="polite" className="sr-only">
           {announcement}
         </p>
-        <div className="sticky bottom-4 mt-auto flex flex-col gap-2 bg-background pt-2">
+        <div className="sticky bottom-0 mt-auto flex flex-col gap-2 bg-background pt-2 pb-4">
           {!visitor && <ScopeChips collections={collections} value={scope} onChange={setScope} />}
           <AskBox
             label={
@@ -408,7 +408,8 @@ function TurnView({
                 type="button"
                 aria-label={label(part.citation)}
                 onClick={open(part.citation)}
-                className={`${CITATION_CHIP} mx-0.5 -translate-y-1 cursor-pointer`}
+                // On touch screens the small number is tapped through a larger, invisible area.
+                className={`${CITATION_CHIP} relative mx-0.5 -translate-y-1 cursor-pointer pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3`}
               >
                 {shown(part.citation)}
               </button>

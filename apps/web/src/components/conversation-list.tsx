@@ -75,7 +75,7 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
         </label>
         <SearchIcon
           aria-hidden="true"
-          className="pointer-events-none absolute top-2.5 left-4 size-4 text-muted-foreground"
+          className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-4 size-4 text-muted-foreground"
         />
         <input
           ref={input}
