@@ -228,7 +228,7 @@ function SourceBody({
           </Button>
         )}
       </header>
-      <div ref={scroller} className="relative flex-1 overflow-y-auto p-6">
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
         {context.state === "unavailable" && source.access_lost && (
           <p role="status" className="mb-4 text-meta text-muted-foreground">
             You no longer have access to this document&rsquo;s collection, so its passage
