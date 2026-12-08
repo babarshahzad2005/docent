@@ -61,6 +61,7 @@ COVERED = {
     ("DELETE", "/conversations/{conversation_id}"): "test_nobody_else_changes_a_conversation",
     ("GET", "/conversations/{conversation_id}/export"): "test_reads",
     ("PUT", "/messages/{message_id}/rating"): "test_nobody_else_rates_an_answer",
+    ("GET", "/messages/{message_id}/debug"): "test_only_managers_see_how_an_answer_was_made",
     ("GET", "/collections/{collection_id}/members"): "test_reads",
     ("GET", "/collections/{collection_id}/invites"): "test_reads",
     ("GET", "/collections/{collection_id}/api-keys"): "test_reads",
@@ -95,6 +96,9 @@ COVERED = {
         "test_visitors_see_a_collection_only_while_public"
     ),
     ("POST", "/public/{collection_id}/answers/{answer_id}/rating"): (
+        "test_a_visitor_rates_only_the_answer_they_were_given"
+    ),
+    ("GET", "/public/{collection_id}/answers/{answer_id}/debug"): (
         "test_a_visitor_rates_only_the_answer_they_were_given"
     ),
     ("POST", "/ask"): "test_an_api_key_asks_only_its_collection",
@@ -761,6 +765,21 @@ def test_nobody_else_rates_an_answer(
     assert rating() == ("up", None)
 
 
+def test_only_managers_see_how_an_answer_was_made(database_url: str, world: World) -> None:
+    path = f"/messages/{world.alice_answer}/debug"
+    for kind in ("editor", "viewer", "removed", "stranger", "bob"):
+        assert client_for(database_url, world.users[kind]).get(path).status_code == 404, kind
+    shown = client_for(database_url, world.users["owner"]).get(path)
+    assert shown.status_code == 200
+    assert "Board" not in shown.json()["prompt"]  # nothing of Team B's
+
+    # A Viewer of Team A sees their own answers, but not how they were made.
+    viewer = client_for(database_url, world.users["viewer"])
+    theirs = ask(viewer, "How much leave carries over?", [world.team_a])
+    message = theirs[0][1]["message_id"]
+    assert viewer.get(f"/messages/{message}/debug").status_code == 404
+
+
 def test_a_visitor_rates_only_the_answer_they_were_given(
     database_url: str, conn: Connection[DictRow], world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -774,6 +793,8 @@ def test_a_visitor_rates_only_the_answer_they_were_given(
     done = next(data for name, data in sse_events(asked.text) if name == "done")
     assert isinstance(done, dict) and done["answer_id"]
     answer = done["answer_id"]
+    # Only the Demo Collection shows Visitors how an answer was made (#120).
+    assert visitor.get(f"/public/{world.team_a}/answers/{answer}/debug").status_code == 404
 
     def rating() -> object:
         row = conn.execute(

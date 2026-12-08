@@ -56,6 +56,7 @@ from docent_api.conversations import (
     update_conversation,
 )
 from docent_api.db import get_connection
+from docent_api.debugging import AnswerDebug, DebugNotFound, answer_debug, visitor_answer_debug
 from docent_api.documents import (
     DocumentNotFound,
     DocumentSummary,
@@ -1066,6 +1067,27 @@ def rate(message_id: UUID, body: Rating, user: User, conn: Db) -> None:
 
 
 @app.get(
+    "/messages/{message_id}/debug",
+    operation_id="getAnswerDebug",
+    tags=["answers"],
+    responses={
+        404: {"description": "Not the User's answer, not saved yet, or not theirs to inspect"}
+    },
+)
+def debug(message_id: UUID, user: User, conn: Db) -> AnswerDebug:
+    """How one of the User's answers was grounded (#120): the question as searched, the
+    passages with their ranks and scores, how its Citations were checked, and the prompt. Only
+    while the User is an Owner or Editor of everything it drew on, or it drew on the Demo
+    Collection alone."""
+    try:
+        return answer_debug(conn, user.id, message_id)
+    except DebugNotFound:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "How this was answered isn’t available."
+        ) from None
+
+
+@app.get(
     "/conversations/{conversation_id}/export",
     operation_id="exportConversation",
     tags=["answers"],
@@ -1209,6 +1231,23 @@ def rate_public(collection_id: UUID, answer_id: UUID, body: Rating, conn: Db) ->
         rate_visitor_answer(conn, collection_id, answer_id, body)
     except AnswerNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That answer can’t be rated now.") from None
+
+
+@app.get(
+    "/public/{collection_id}/answers/{answer_id}/debug",
+    operation_id="getPublicAnswerDebug",
+    tags=["public"],
+    responses={404: {"description": "Not a Demo Collection answer from the last day"}},
+)
+def public_debug(collection_id: UUID, answer_id: UUID, conn: Db) -> AnswerDebug:
+    """How a Visitor's Demo Collection answer was grounded (#120), by the `answer_id` its
+    stream ended with, for a day. Other Public Collections don't show it."""
+    try:
+        return visitor_answer_debug(conn, collection_id, answer_id)
+    except DebugNotFound:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "How this was answered isn’t available."
+        ) from None
 
 
 @app.get(

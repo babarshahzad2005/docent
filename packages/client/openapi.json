@@ -1,6 +1,126 @@
 {
   "components": {
     "schemas": {
+      "AnswerDebug": {
+        "properties": {
+          "citations_attached": {
+            "title": "Citations Attached",
+            "type": "boolean"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/DebugClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decline_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline Reason"
+          },
+          "fell_back_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fell Back From"
+          },
+          "first_token_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Token Ms"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/DebugPassage"
+            },
+            "title": "Passages",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "searched_question": {
+            "title": "Searched Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "searched_question",
+          "passages",
+          "claims",
+          "removed",
+          "citations_attached",
+          "outcome",
+          "decline_reason",
+          "prompt",
+          "model",
+          "fell_back_from",
+          "latency_ms",
+          "first_token_ms",
+          "created_at"
+        ],
+        "title": "AnswerDebug",
+        "type": "object"
+      },
       "ApiAnswer": {
         "properties": {
           "answer": {
@@ -440,6 +560,160 @@
           "pinned"
         ],
         "title": "ConversationSummary",
+        "type": "object"
+      },
+      "DebugCitation": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "number",
+          "quote",
+          "verified",
+          "reason"
+        ],
+        "title": "DebugCitation",
+        "type": "object"
+      },
+      "DebugClaim": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/DebugCitation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "kept",
+          "citations"
+        ],
+        "title": "DebugClaim",
+        "type": "object"
+      },
+      "DebugPassage": {
+        "properties": {
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name"
+          },
+          "heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Heading Path",
+            "type": "array"
+          },
+          "keyword_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyword Rank"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "rerank_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Score"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          },
+          "vector_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Rank"
+          }
+        },
+        "required": [
+          "number",
+          "document_name",
+          "heading_path",
+          "vector_rank",
+          "similarity",
+          "keyword_rank",
+          "score",
+          "rerank_score"
+        ],
+        "title": "DebugPassage",
         "type": "object"
       },
       "Destination": {
@@ -3210,6 +3484,58 @@
         ]
       }
     },
+    "/messages/{message_id}/debug": {
+      "get": {
+        "description": "How one of the User's answers was grounded (#120): the question as searched, the\npassages with their ranks and scores, how its Citations were checked, and the prompt. Only\nwhile the User is an Owner or Editor of everything it drew on, or it drew on the Demo\nCollection alone.",
+        "operationId": "getAnswerDebug",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerDebug"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not the User's answer, not saved yet, or not theirs to inspect"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Debug",
+        "tags": [
+          "answers"
+        ]
+      }
+    },
     "/messages/{message_id}/rating": {
       "put": {
         "description": "Rate one of the User's answers thumbs up or down; a thumbs-down may say why (#119).\nRating again replaces the earlier rating.",
@@ -3493,6 +3819,63 @@
           }
         },
         "summary": "Ask Public",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/public/{collection_id}/answers/{answer_id}/debug": {
+      "get": {
+        "description": "How a Visitor's Demo Collection answer was grounded (#120), by the `answer_id` its\nstream ended with, for a day. Other Public Collections don't show it.",
+        "operationId": "getPublicAnswerDebug",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Collection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "answer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Answer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerDebug"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not a Demo Collection answer from the last day"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Debug",
         "tags": [
           "public"
         ]

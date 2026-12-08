@@ -551,6 +551,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{message_id}/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Debug
+         * @description How one of the User's answers was grounded (#120): the question as searched, the
+         *     passages with their ranks and scores, how its Citations were checked, and the prompt. Only
+         *     while the User is an Owner or Editor of everything it drew on, or it drew on the Demo
+         *     Collection alone.
+         */
+        get: operations["getAnswerDebug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/messages/{message_id}/rating": {
         parameters: {
             query?: never;
@@ -676,6 +699,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/{collection_id}/answers/{answer_id}/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Debug
+         * @description How a Visitor's Demo Collection answer was grounded (#120), by the `answer_id` its
+         *     stream ended with, for a day. Other Public Collections don't show it.
+         */
+        get: operations["getPublicAnswerDebug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/{collection_id}/answers/{answer_id}/rating": {
         parameters: {
             query?: never;
@@ -721,6 +765,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnswerDebug */
+        AnswerDebug: {
+            /** Citations Attached */
+            citations_attached: boolean;
+            /** Claims */
+            claims: components["schemas"]["DebugClaim"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decline Reason */
+            decline_reason: string | null;
+            /** Fell Back From */
+            fell_back_from: string | null;
+            /** First Token Ms */
+            first_token_ms: number | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Model */
+            model: string | null;
+            /** Outcome */
+            outcome: string;
+            /** Passages */
+            passages: components["schemas"]["DebugPassage"][];
+            /** Prompt */
+            prompt: string;
+            /** Question */
+            question: string;
+            /** Removed */
+            removed: number;
+            /** Searched Question */
+            searched_question: string;
+        };
         /** ApiAnswer */
         ApiAnswer: {
             /** Answer */
@@ -891,6 +969,45 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** DebugCitation */
+        DebugCitation: {
+            /** Number */
+            number: number;
+            /** Quote */
+            quote: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Verified */
+            verified: boolean;
+        };
+        /** DebugClaim */
+        DebugClaim: {
+            /** Citations */
+            citations: components["schemas"]["DebugCitation"][];
+            /** Kept */
+            kept: boolean;
+            /** Text */
+            text: string;
+        };
+        /** DebugPassage */
+        DebugPassage: {
+            /** Document Name */
+            document_name: string | null;
+            /** Heading Path */
+            heading_path: string[];
+            /** Keyword Rank */
+            keyword_rank: number | null;
+            /** Number */
+            number: number;
+            /** Rerank Score */
+            rerank_score: number | null;
+            /** Score */
+            score: number;
+            /** Similarity */
+            similarity: number | null;
+            /** Vector Rank */
+            vector_rank: number | null;
         };
         /** Destination */
         Destination: {
@@ -2634,6 +2751,44 @@ export interface operations {
             };
         };
     };
+    getAnswerDebug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerDebug"];
+                };
+            };
+            /** @description Not the User's answer, not saved yet, or not theirs to inspect */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rateAnswer: {
         parameters: {
             query?: never;
@@ -2879,6 +3034,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getPublicAnswerDebug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerDebug"];
+                };
+            };
+            /** @description Not a Demo Collection answer from the last day */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
