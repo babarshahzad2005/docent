@@ -7,7 +7,8 @@ checks each Citation against its passage:
 
 - a Citation is verified when a quote given for its passage occurs in that passage, allowing
   for differences in case, whitespace, punctuation, and quotation marks, and for "…" between
-  quoted parts. Quotes pair with Citations in order; a Citation left without a quote of its
+  quoted parts (in the passage's order, or in any order when every part is in a table's
+  lines, #156). Quotes pair with Citations in order; a Citation left without a quote of its
   own (models often quote a passage once, however often they cite it) may use any quote
   given for that passage, but a quote that fails is never rescued by another;
 - a quote shorter than three words can't verify anything (it would match almost any passage);
@@ -57,6 +58,8 @@ _HEADING_WORDS = (
     "disagreements:",
     "disagreement:",
 )
+# A table's line: Markdown's "| a | b |", or "a | b" as Word and web page tables are extracted.
+_TABLE_ROW = re.compile(r"^[ \t]*\||\S[ \t]+\|[ \t]+\S")
 _LIST_ITEM = re.compile(r"[ \t]*(?:[-*]|\d{1,2}[.)])[ \t]+")
 
 
@@ -298,8 +301,7 @@ def _attach_citations(
     verified = [
         (number, quote)
         for number, quote in quotes
-        if 1 <= number <= len(passages)
-        and _quote_fails(quote, _words(passages[number - 1])) is None
+        if 1 <= number <= len(passages) and _quote_fails(quote, passages[number - 1]) is None
     ]
     claims = _claims(answer)
     if not verified or not claims:
@@ -343,10 +345,9 @@ def _check(number: int, quotes: list[str], passages: Sequence[str]) -> CitationC
         return CitationCheck(number, quotes[0] if quotes else None, False, NO_PASSAGE)
     if not quotes:
         return CitationCheck(number, None, False, NO_QUOTE)
-    passage = _words(passages[number - 1])
     failure: CitationCheck | None = None
     for quote in quotes:
-        reason = _quote_fails(quote, passage)
+        reason = _quote_fails(quote, passages[number - 1])
         if reason is None:
             return CitationCheck(number, quote, True)
         failure = failure or CitationCheck(number, quote, False, reason)
@@ -355,17 +356,27 @@ def _check(number: int, quotes: list[str], passages: Sequence[str]) -> CitationC
 
 
 def _quote_fails(quote: str, passage: str) -> str | None:
-    """Why `quote` doesn't verify against the normalised `passage`; None if it does."""
+    """Why `quote` doesn't verify against `passage`; None if it does.
+
+    The parts of a quote ("…" between them) must occur in the passage's order. Only a quote
+    whose every part lies within a table's lines may take them in any order: a value is read
+    with its row and its column heading, which comes first (#156)."""
     parts = [part for part in (_words(p) for p in _ELLIPSIS.split(quote)) if part]
     if sum(len(part.split()) for part in parts) < MIN_QUOTE_WORDS:
         return TOO_SHORT
+    words = _words(passage)
     position = 0
     for part in parts:
-        found = _find_words(passage, part, position)
+        found = _find_words(words, part, position)
         if found < 0:
-            return NOT_FOUND
+            break
         position = found + len(part)
-    return None
+    else:
+        return None
+    rows = [_words(line) for line in passage.splitlines() if _TABLE_ROW.search(line)]
+    if rows and all(any(_find_words(row, part, 0) >= 0 for row in rows) for part in parts):
+        return None
+    return NOT_FOUND
 
 
 def _find_words(text: str, words: str, start: int) -> int:
