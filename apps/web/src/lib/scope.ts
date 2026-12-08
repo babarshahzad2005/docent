@@ -4,7 +4,7 @@
  * function from one).
  */
 
-export type CollectionChoice = { id: string; name: string; is_demo?: boolean };
+export type CollectionChoice = { id: string; name: string; is_demo?: boolean; role?: string };
 
 /**
  * The Scope a new question starts with: the User's Collections, their own and those shared

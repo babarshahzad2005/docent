@@ -107,3 +107,24 @@ export async function exportConversation(conversationId: string): Promise<Result
   if (response.status === 404) return { ok: false, message: "That conversation doesn’t exist." };
   return { ok: false, message: problem(response.status) };
 }
+
+export type AnswerDebug = components["schemas"]["AnswerDebug"];
+
+/** How one of the User's answers was grounded, for its debug panel (#120). */
+export async function getAnswerDebug(messageId: string): Promise<Result<AnswerDebug>> {
+  const caller = await apiAsUser();
+  if (!caller) return { ok: false, message: SIGNED_OUT };
+  const get = () =>
+    caller.api.GET("/messages/{message_id}/debug", {
+      headers: caller.headers,
+      params: { path: { message_id: messageId } },
+    });
+  let { data, error, response } = await get();
+  if (response.status === 404) {
+    // Opened the moment it finished: its Answer Log entry may be a moment behind.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    ({ data, error, response } = await get());
+  }
+  if (data) return { ok: true, value: data };
+  return { ok: false, message: detail(error) ?? problem(response.status) };
+}

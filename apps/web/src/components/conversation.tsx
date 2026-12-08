@@ -14,13 +14,17 @@ import {
 import { CITATION_CHIP, type CitedSource, SourceMeta, SourcePane } from "@/components/source-pane";
 import { formatDate } from "@/lib/dates";
 import {
+  type AnswerDebug,
   type AnswerRating as AnswerRatingValue,
+  getAnswerDebug,
   rateAnswer,
   type RatingReason,
 } from "@/app/conversations-actions";
+import { AnswerDebugPanel } from "@/components/answer-debug";
 import { AnswerRating } from "@/components/answer-rating";
 import { Button } from "@/components/ui/button";
 import type { Result } from "@/lib/action-result";
+import { getVisitorAnswerDebug } from "@/lib/visitor-debug";
 import { type RatingBody, rateVisitorAnswer } from "@/lib/visitor-rating";
 import {
   type ConflictVersion,
@@ -91,7 +95,8 @@ export function Conversation({
    * A Visitor asking this Public Collection. Their browser asks the API at `apiUrl` itself,
    * so its rate limits count the Visitor's own address (#94).
    */
-  visitor?: { collectionId: string; apiUrl: string };
+  /** `demo`: the Demo Collection, whose answers show anyone how they were made (#120). */
+  visitor?: { collectionId: string; apiUrl: string; demo?: boolean };
   /** Shown above the questions: a Public Collection's page heading. */
   intro?: ReactNode;
   /** A new Conversation was saved, once its first answer has finished (or failed). */
@@ -265,6 +270,15 @@ export function Conversation({
                   ? (rating) => rateAnswer(turn.messageId as string, rating)
                   : undefined
             }
+            inspect={
+              visitor
+                ? visitor.demo && turn.answerId
+                  ? () => getVisitorAnswerDebug(visitor, turn.answerId as string)
+                  : undefined
+                : turn.messageId && managesAll(turn.scope, collections)
+                  ? () => getAnswerDebug(turn.messageId as string)
+                  : undefined
+            }
             onRetry={() => void ask(turn.question)}
             onOpenSource={(source, opener) => {
               openedBy.current = opener;
@@ -303,6 +317,7 @@ function TurnView({
   collections,
   visitor,
   rate,
+  inspect,
   onRetry,
   onOpenSource,
 }: {
@@ -314,6 +329,8 @@ function TurnView({
   visitor: boolean;
   /** Saves a rating of the answer; none until it can be rated. */
   rate?: (rating: RatingBody) => Promise<Result<null>>;
+  /** Loads how the answer was grounded; none when the reader may not see it (#120). */
+  inspect?: () => Promise<Result<AnswerDebug>>;
   onRetry: () => void;
   onOpenSource: (source: CitedSource, opener: HTMLElement) => void;
 }) {
@@ -484,6 +501,9 @@ function TurnView({
             initialReason={turn.ratingReason}
           />
         )}
+      {inspect && (turn.status === "complete" || turn.status === "declined") && (
+        <AnswerDebugPanel load={inspect} />
+      )}
     </section>
   );
 }
@@ -639,3 +659,14 @@ function ConflictNotice({
   );
 }
 
+/**
+ * Whether the User may see how an answer was made (#120): they manage every Collection it
+ * searched (Owner or Editor), the Demo Collection counting for everyone. The API checks again.
+ */
+function managesAll(scope: string[] | undefined, collections: CollectionChoice[]): boolean {
+  if (!scope || scope.length === 0) return false;
+  return scope.every((id) => {
+    const collection = collections.find((c) => c.id === id);
+    return Boolean(collection && (collection.is_demo || collection.role === "owner" || collection.role === "editor"));
+  });
+}

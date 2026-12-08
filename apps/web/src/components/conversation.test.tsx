@@ -6,7 +6,8 @@ import { axe } from "vitest-axe";
 
 const passages = vi.hoisted(() => ({ getPassage: vi.fn() }));
 vi.mock("@/app/passages-actions", () => passages);
-vi.mock("@/app/conversations-actions", () => ({ rateAnswer: vi.fn() }));
+const conversations = vi.hoisted(() => ({ rateAnswer: vi.fn(), getAnswerDebug: vi.fn() }));
+vi.mock("@/app/conversations-actions", () => conversations);
 
 import { Conversation, type Turn } from "./conversation";
 
@@ -505,5 +506,107 @@ describe("The source of a Citation", () => {
     expect(pane.querySelector("mark")?.textContent).toBe("Unused leave of up to 10 days carries over.");
     expect((await screen.findByRole("alert")).textContent).toBe("Your session has expired.");
     expect(screen.queryByText("Loading the passage…")).toBeNull();
+  });
+});
+
+describe("How an answer was made", () => {
+  const DEBUG = {
+    question: "How much leave carries over?",
+    searched_question: "How much leave carries over?",
+    passages: [
+      {
+        number: 1,
+        document_name: "leave.pdf",
+        heading_path: ["Leave", "Carry-over"],
+        vector_rank: 1,
+        similarity: 0.81,
+        keyword_rank: 3,
+        score: 0.0325,
+        rerank_score: 0.9,
+      },
+    ],
+    claims: [
+      {
+        text: "Up to 10 days [1].",
+        kept: true,
+        citations: [{ number: 1, quote: "up to 10 days carries over", verified: true, reason: null }],
+      },
+    ],
+    removed: 0,
+    citations_attached: false,
+    outcome: "answered",
+    decline_reason: null,
+    prompt: "Passage [1] leave.pdf <b>not markup</b>",
+    model: "groq:openai/gpt-oss-120b",
+    fell_back_from: null,
+    latency_ms: 1640,
+    first_token_ms: 650,
+    created_at: "2026-12-08T10:00:00Z",
+  };
+  const asked = { ...SAVED, scope: ["c1"] };
+  beforeEach(() => screenWidth(true));
+
+  it("shows an Owner the search, the passages, the checks and the prompt", async () => {
+    conversations.getAnswerDebug.mockResolvedValue({ ok: true, value: DEBUG });
+    const { container } = render(
+      <Conversation
+        conversationId="c1"
+        initialTurns={[asked]}
+        collections={[{ id: "c1", name: "Team", role: "owner" }]}
+      />,
+    );
+
+    const toggle = screen.getByRole("button", { name: "How this was answered" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const table = await screen.findByRole("table", { name: "Passages the model was given" });
+    expect(within(table).getByText("leave.pdf")).toBeTruthy();
+    expect(within(table).getByText("0.0325")).toBeTruthy();
+    expect(screen.getByText(/Verified:/)).toBeTruthy();
+    expect(screen.getByText("Passage [1] leave.pdf <b>not markup</b>")).toBeTruthy();
+    expect(conversations.getAnswerDebug).toHaveBeenCalledWith("m1");
+    const results = await axe(container, { rules: { "color-contrast": { enabled: false } } });
+    expect(results.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("isn't offered to a Viewer of the collection", () => {
+    render(
+      <Conversation
+        conversationId="c1"
+        initialTurns={[asked]}
+        collections={[{ id: "c1", name: "Team", role: "viewer" }]}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "How this was answered" })).toBeNull();
+  });
+
+  it("is offered to anyone on the Demo Collection", () => {
+    render(
+      <Conversation
+        conversationId="c1"
+        initialTurns={[{ ...SAVED, scope: ["demo"] }]}
+        collections={[{ id: "demo", name: "Demo Collection", is_demo: true, role: "viewer" }]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "How this was answered" })).toBeTruthy();
+  });
+
+  it("says when it can't be loaded", async () => {
+    conversations.getAnswerDebug.mockResolvedValue({ ok: false, message: "How this was answered isn’t available." });
+    render(
+      <Conversation
+        conversationId="c1"
+        initialTurns={[asked]}
+        collections={[{ id: "c1", name: "Team", role: "editor" }]}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "How this was answered" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("isn’t available");
   });
 });

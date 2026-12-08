@@ -191,4 +191,58 @@ describe("A Visitor on a Public Collection's page", () => {
       }),
     );
   });
+
+  it("shows how a Demo Collection answer was made, and only there", async () => {
+    const answered = () =>
+      sse(
+        ["start", START],
+        [
+          "done",
+          {
+            message_id: null,
+            outcome: "answered",
+            cited: [1],
+            answer: "Up to 10 days [1].",
+            verified: true,
+            removed: [],
+            answer_id: "log-1",
+          },
+        ],
+      );
+    const fetch = vi.fn().mockImplementation(async (url: string) =>
+      url.endsWith("/debug")
+        ? Response.json({
+            question: "How much carries over?",
+            searched_question: "How much carries over?",
+            passages: [],
+            claims: [],
+            removed: 0,
+            citations_attached: false,
+            outcome: "answered",
+            decline_reason: null,
+            prompt: "The prompt text",
+            model: null,
+            fell_back_from: null,
+            latency_ms: null,
+            first_token_ms: null,
+            created_at: "2026-12-08T10:00:00Z",
+          })
+        : answered(),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { unmount } = render(
+      <VisitorConversation collectionId="pub-1" apiUrl="https://api.example" intro={null} />,
+    );
+    await userEvent.type(screen.getByLabelText("Ask a question"), "How much carries over?{Enter}");
+    await screen.findByRole("button", { name: "Yes" });
+    expect(screen.queryByRole("button", { name: "How this was answered" })).toBeNull();
+    unmount();
+
+    render(<VisitorConversation collectionId="demo" apiUrl="https://api.example" intro={null} demo />);
+    await userEvent.type(screen.getByLabelText("Ask a question"), "How much carries over?{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "How this was answered" }));
+
+    expect(await screen.findByText("The prompt text")).toBeTruthy();
+    expect(fetch).toHaveBeenLastCalledWith("https://api.example/public/demo/answers/log-1/debug");
+  });
 });
