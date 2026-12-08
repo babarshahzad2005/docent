@@ -52,6 +52,7 @@ export function ConversationHeader({
   const [problem, setProblem] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const renameButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
   const problemId = useId();
 
   const togglePin = async () => {
@@ -80,6 +81,15 @@ export function ConversationHeader({
     setAnnouncement("Exported as a Markdown file.");
   };
 
+  // Focus returns to Rename once it is back on the page (an animation frame can come before
+  // React has put it back, on a busy machine, and focus would be lost).
+  useEffect(() => {
+    if (!renaming && returning.current) {
+      returning.current = false;
+      renameButton.current?.focus();
+    }
+  }, [renaming]);
+
   return (
     <div className="mx-auto flex w-full max-w-[40rem] flex-col gap-2 px-4 pt-6">
       {renaming ? (
@@ -92,15 +102,15 @@ export function ConversationHeader({
             if (!result) return CONNECTION;
             if (!result.ok) return result.message;
             setTitle(result.value.title);
+            returning.current = true;
             setRenaming(false);
             setAnnouncement(`Renamed to ${result.value.title}.`);
             rememberConversation(result.value);
-            requestAnimationFrame(() => renameButton.current?.focus());
             return null;
           }}
           onCancel={() => {
+            returning.current = true;
             setRenaming(false);
-            requestAnimationFrame(() => renameButton.current?.focus());
           }}
         />
       ) : (
