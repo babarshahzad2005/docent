@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from docent_api.providers.base import ProviderError, Ranking, Reranker
-from docent_api.retrieval import PASSAGES, Passage, spread
+from docent_api.retrieval import PASSAGES, PER_DOCUMENT, Passage, spread
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +52,10 @@ def reranked_pool(found: Sequence[Passage]) -> list[Passage]:
     """The candidates the reranker reads: the best fused ones, spread across Documents as the
     answer's passages are, so a Document that disagrees is among them (taking the top ones
     as they came lost a disagreeing version on the Eval Set); the passage closest in meaning
-    is always one of them."""
-    return spread(list(found), CANDIDATES)
+    is always one of them. A Document may bring twice as many here as an answer takes from it,
+    so the reranker can choose among them: with only the answer's share, the current rates
+    table was left out behind three older ones of the same Document (#154)."""
+    return spread(list(found), CANDIDATES, per_document=2 * PER_DOCUMENT)
 
 
 def reordered(candidates: Sequence[Passage], ranking: Ranking) -> list[Passage]:
