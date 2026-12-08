@@ -37,18 +37,17 @@ Keyword search misses anything not phrased exactly right. General-purpose chatbo
 
 ```mermaid
 flowchart LR
-    Q[Question] --> R[Rewrite follow-ups<br/>into a standalone question]
-    R --> S[Hybrid search<br/>vectors + keywords,<br/>only Collections you may read]
+    Q[Question] --> S[Hybrid search]
     S --> K[Rerank]
-    K --> D{Close enough?}
-    D -- no --> X[Decline,<br/>show closest passages]
-    D -- yes --> M[Model answers,<br/>citing and quoting passages]
-    M --> V[Verify each quote<br/>against its passage]
-    V --> C[Check for documents<br/>that disagree]
-    C --> A[Streamed answer<br/>with clickable citations]
+    K --> D{Relevant?}
+    D -- no --> X[Decline]
+    D -- yes --> M[Cited answer]
+    M --> V[Verify quotes]
+    V --> C[Disagreement check]
+    C --> A[Answer]
 ```
 
-1. **Search.** The question is matched against every passage by meaning (pgvector) and by keyword (Postgres full-text search), and the two rankings are fused. Access rules are part of the query itself, so a passage you may not read is never even retrieved.
+1. **Search.** A follow-up is first rewritten into a standalone question. It is then matched against every passage by meaning (pgvector) and by keyword (Postgres full-text search), and the two rankings are fused. Access rules are part of the query itself, so a passage you may not read is never even retrieved.
 2. **Rerank.** A reranker reorders the best candidates. A similarity threshold, chosen on the Eval Set, declines questions nothing relevant matches before any model is called.
 3. **Answer.** The model sees numbered passages, each with its document's effective date, and must cite every claim and quote the words it relied on.
 4. **Verify.** Each quote is matched against the stored passage text ([ADR 0007](docs/adr/0007-citations-verified-by-quote-matching.md)). Claims that fail are removed and the reader is told why.
