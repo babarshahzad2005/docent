@@ -235,3 +235,10 @@ def test_no_call_when_there_is_nothing_to_compare() -> None:
     model = Replies("NONE")
     assert asyncio.run(check_conflict(model, "q", PASSAGES[:1], {1})) == (None, None)
     assert model.shown == []
+
+
+def test_no_notice_when_the_newest_cited_document_gives_no_value() -> None:
+    current = passage(CURRENT, "current.md", "Leave accrues as hours are worked.", date(2026, 1, 1))
+    passages = [current, *PASSAGES[:2]]
+    model = Replies("\n".join(['[2] "12.07% of hours worked"', '[3] "at least 5.6 weeks"']))
+    assert asyncio.run(check_conflict(model, "q", passages, {1, 2}))[0] is None

@@ -183,7 +183,8 @@ class Completed:
     # "answered"; "declined" (the Documents don't contain the answer); "unverified" (nothing in
     # it could be checked); or "no_documents" (nothing in Scope to search).
     outcome: str
-    # The passages the answer cites; for a Decline, the closest passages instead.
+    # The passages the answer cites, then any older version its conflict notice names (#67); for
+    # a Decline, the closest passages instead.
     cited: list[int] = field(default_factory=list)
     answer: str = ""  # the answer as verified: replaces the streamed text
     verified: bool = False  # its Citations were checked against their passages
@@ -246,11 +247,14 @@ def read_conflict_check(
     raw: str, numbers: list[int], passages: Sequence[Passage], cited: Collection[int]
 ) -> list[Version] | None:
     """The check's notice, or None. Each value must be in its passage, as quoted, and the
-    newest version must be one the answer cites: the notice says the answer follows it."""
+    newest version must be the newest Document the answer cites: the notice says the answer
+    follows it."""
     versions = notice(checked_entries(raw, numbers), passages)
-    if versions is None or versions[0].number not in cited:
+    dates = [d for n in cited if 1 <= n <= len(passages) and (d := passages[n - 1].effective_date)]
+    if versions is None or versions[0].number not in cited or not dates:
         return None
-    return versions
+    newest = passages[versions[0].number - 1].effective_date
+    return versions if newest == max(dates) else None
 
 
 async def check_conflict(
