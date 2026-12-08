@@ -10,11 +10,14 @@ import { PassageLoaderContext } from "@/components/source-pane";
 export function VisitorConversation({
   collectionId,
   apiUrl,
+  demo = false,
   intro,
 }: {
   collectionId: string;
   /** Where the browser asks: the API itself (see Conversation's `visitor`). */
   apiUrl: string;
+  /** The Demo Collection: its answers show anyone how they were made (#120). */
+  demo?: boolean;
   intro: ReactNode;
 }) {
   // Stable, so an open source isn't loaded again on every render.
@@ -27,7 +30,7 @@ export function VisitorConversation({
       <Conversation
         conversationId={null}
         initialTurns={[]}
-        visitor={{ collectionId, apiUrl }}
+        visitor={{ collectionId, apiUrl, demo }}
         intro={intro}
       />
     </PassageLoaderContext>

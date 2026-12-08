@@ -27,6 +27,7 @@ export function PublicCollectionView({
       <VisitorConversation
         collectionId={collection.id}
         apiUrl={apiBaseUrl()}
+        demo={demo}
         intro={
           <header className="flex flex-col gap-4">
             <Link href="/" aria-label="Docent home" className="-ml-2 self-start">

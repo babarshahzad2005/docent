@@ -18,6 +18,7 @@ Keyword search misses anything not phrased exactly right, and general-purpose ch
 - Hybrid retrieval (vector + keyword) with reranking
 - Streaming answers with inline citations that open the exact passage
 - Citation verification: claims that can't be tied to a source are removed
+- “How this was answered” under each answer: the question as searched, each passage’s ranks and scores, every citation check, and the full prompt (for Owners and Editors, and for everyone on the demo)
 - Collections with owner / editor / viewer roles, enforced inside retrieval
 - Public collections, an embeddable chat widget, and a REST API
 - Answer quality measured on every pull request against a published eval set
