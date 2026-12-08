@@ -331,3 +331,43 @@ def test_markers_go_before_closing_punctuation(ending: str) -> None:
     )
 
     assert result.answer.startswith("Workers get at least 28 days of paid annual leave a year [1]")
+
+
+RATES = """The rates change on 1 April every year.
+
+|  | 21 and over | 18 to 20 | Under 18 | Apprentice |
+| --- | --- | --- | --- | --- |
+| April 2026 | £12.71 | £10.85 | £8 | £8 |"""
+
+
+def test_a_value_quoted_with_its_column_heading_verifies_in_a_table() -> None:
+    # The model reads a cell with its row, then its column heading, which comes first (#156).
+    verification = verify(
+        "From April 2026 it is £12.71 an hour [1].",
+        [(1, "April 2026 | £12.71 … 21 and over")],
+        [RATES],
+    )
+
+    assert [c.verified for c in verification.claims[0].citations] == [True]
+
+
+def test_every_part_of_a_table_quote_must_still_be_in_the_passage() -> None:
+    verification = verify(
+        "From April 2026 it is £12.71 an hour [1].",
+        [(1, "April 2026 | £12.71 … 25 and over")],
+        [RATES],
+    )
+
+    assert [c.verified for c in verification.claims[0].citations] == [False]
+    assert not verification.claims[0].kept
+
+
+def test_an_unmarked_answer_quoting_a_table_gets_its_citation() -> None:
+    verification = verify(
+        "The minimum hourly wage from April 2026 is £12.71 per hour.",
+        [(1, "April 2026 | £12.71 … 21 and over")],
+        [RATES],
+    )
+
+    assert verification.attached
+    assert [c.number for c in verification.claims[0].citations] == [1]
