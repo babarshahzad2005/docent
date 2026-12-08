@@ -251,7 +251,7 @@ export function Conversation({
 
   return (
     <div className="flex flex-1">
-      <div className="mx-auto flex w-full max-w-[40rem] min-w-0 flex-1 flex-col gap-10 px-4 py-8">
+      <div className="mx-auto flex w-full max-w-[40rem] min-w-0 flex-1 flex-col gap-10 px-4 pt-8">
         {intro}
         {turns.map((turn, index) => (
           <TurnView
