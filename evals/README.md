@@ -105,13 +105,17 @@ The first combined nightly report of all 106 questions, with the reranker (#113)
 
 Faithfulness is just under its target. Five sentences of 83 weren't supported by the passages they cited, by the judge's reading: 3 of 23 in part 3, 2 of 33 in part 1, none of 27 in part 2. Only 2 of the 5 come from the last two nights, so it is close to the line rather than clearly below it, and the nightly runs will show which way it goes. A claim that fails the live quote check is still removed before readers see it (ADR 0007); the judge measures what passes that check. Conflicts noticed is what #67 works on.
 
-**Speed**, from the live Answer Log (answered questions, 2026-11-17 to 2026-12-05), measured from the deployment in Singapore:
+**Speed**, from the live Answer Log (answered questions, 2026-11-17 to 2026-12-05), measured from the deployment in Singapore. First token is timed from the answer model's call; the whole answer is timed from the question, so it includes search and reranking:
 
 | Answer model | Answers | First token p50 / p95 | Whole answer p50 / p95 |
 | --- | --- | --- | --- |
 | gpt-oss-120b (Groq) | 34 | 651 ms / 1,047 ms | 1.6 s / 3.2 s |
 | Qwen 3.8 27B (Groq, first fallback) | 5 | 398 ms / 884 ms | 1.4 s / 1.8 s |
 | Gemini Flash-Lite (last fallback) | 8 | 2.3 s / 6.3 s | 3.2 s / 7.1 s |
+
+For gpt-oss-120b, split at the reranker's release (#131, 2026-12-02 15:31 UTC): before, 24 answers, first token 636 ms / 1,026 ms and whole answer 1.6 s / 2.9 s; after, 10 answers, 665 ms / 944 ms and 1.8 s / 3.3 s. Reranking adds about 0.25 s to a typical whole answer.
+
+**Before and after reranking.** There is no answer run of the whole set from before reranking: the first full run, on 2026-12-02, ran out of the answer model's daily allowance (#130), and the reranker merged that day. So answer quality can be compared only with the older 36-question set (answered 88.9%, faithfulness 97.2%), which isn't like for like. Retrieval was compared on the same questions: hit@5 87.5% before, 96.2% after (#131). Whether faithfulness, now 94.0%, is lower because of reranking is part of #154.
 
 ### Earlier runs
 

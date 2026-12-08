@@ -107,10 +107,10 @@ Answer quality is measured on the **Eval Set**: 106 reviewed questions about the
 
 All figures come from the nightly report of 2026-12-07, which combines the runs of 5, 6 and 7 December, one per third of the set ([details](evals/README.md#results)). Faithfulness is just under its target: 5 sentences of 83 weren't supported by the passages they cited, 3 of them from one night. Every Citation is also checked live against its passage by quote matching (ADR 0007), and a claim that can't be tied to its passage is removed before the reader sees the final answer.
 
-**Speed**, measured from the deployment in Singapore (ADR 0010), over 34 live answers from 17 November to 5 December:
+**Speed**, measured from the deployment in Singapore (ADR 0010), over the 10 live answers on gpt-oss-120b since reranking went live (2 to 5 December):
 
-- Time to first token: 651 ms p50, 1.05 s p95, on gpt-oss-120b. The target is under 1.5 s.
-- Whole answer: 1.6 s p50 and 3.2 s p95. The target is p95 under 8 s.
+- Time to first token from the answer model: 665 ms p50, 944 ms p95. The target is under 1.5 s. It's timed from the model call, so it leaves out search and reranking; the whole answer below includes them.
+- Whole answer, from the question to the last word: 1.8 s p50 and 3.3 s p95. The target is p95 under 8 s. Before reranking (24 answers) it was 1.6 s p50 and 2.9 s p95.
 - If gpt-oss-120b fails, Qwen 3.8 27B on Groq answers (398 ms to first token, p50, over 5 answers), then Gemini Flash-Lite (2.3 s, over 8).
 
 **Cost per answer: $0.** Every model runs on a free tier (Groq for answers, Google Gemini for embeddings), and the whole stack is on free hosting tiers. The 3 real answers logged with token counts (the Answer Log, before quotes were added) averaged about 2,300 prompt tokens and 90 answer tokens. With the quotes that verification needs, and 8 passages, the Eval Set's answers come to about 4,500 tokens each. Groq's free tier allows about 200,000 tokens a day for the answer model, which bounds both traffic and the nightly eval.
