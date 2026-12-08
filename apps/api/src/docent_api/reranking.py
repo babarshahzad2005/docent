@@ -9,11 +9,12 @@ the fused order stands, exactly as without a reranker, and the answer goes on.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 
 from docent_api.providers.base import ProviderError, Ranking, Reranker
-from docent_api.retrieval import PASSAGES, Passage, spread
+from docent_api.retrieval import PASSAGES, PER_DOCUMENT, Passage, spread
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 # minute; 12 passages of about 250 tokens took about 0.8 s, 20 took about 1.5 s (measured
 # 2026-12-02), which would put the first word of an answer past its 1.5 s target.
 CANDIDATES = 12
+EXTRA = 4  # more passages of Documents that reached their share (#154)
 # Past this, the answer goes on in the fused order rather than wait.
 SECONDS = 1.2
 
@@ -49,11 +51,26 @@ async def rerank(
 
 
 def reranked_pool(found: Sequence[Passage]) -> list[Passage]:
-    """The candidates the reranker reads: the best fused ones, spread across Documents as the
-    answer's passages are, so a Document that disagrees is among them (taking the top ones
-    as they came lost a disagreeing version on the Eval Set); the passage closest in meaning
-    is always one of them."""
-    return spread(list(found), CANDIDATES)
+    """The candidates the reranker reads, in fused order: the best fused ones, spread across
+    Documents as the answer's passages are, so a Document that disagrees is among them (taking
+    the top ones as they came lost a disagreeing version on the Eval Set); the passage closest
+    in meaning is always one of them. Then up to EXTRA more near the top from Documents that
+    reached their share, so the reranker can choose within a Document too: with only the
+    share, the current rates table was left out behind three older ones of its Document
+    (#154). The extras are added, never swapped in, so no Document loses its place."""
+    pool = spread(list(found), CANDIDATES)
+    chosen = {p.chunk_id for p in pool}
+    per = Counter(p.document_id for p in pool)
+    for passage in found[: 2 * CANDIDATES]:
+        if len(chosen) == CANDIDATES + EXTRA:
+            break
+        if (
+            passage.chunk_id not in chosen
+            and PER_DOCUMENT <= per[passage.document_id] < 2 * PER_DOCUMENT
+        ):
+            chosen.add(passage.chunk_id)
+            per[passage.document_id] += 1
+    return [p for p in found if p.chunk_id in chosen]
 
 
 def reordered(candidates: Sequence[Passage], ranking: Ranking) -> list[Passage]:

@@ -117,6 +117,14 @@ For gpt-oss-120b, split at the reranker's release (#131, 2026-12-02 15:31 UTC): 
 
 **Before and after reranking.** There is no answer run of the whole set from before reranking: the first full run, on 2026-12-02, ran out of the answer model's daily allowance (#130), and the reranker merged that day. So answer quality can be compared only with the older 36-question set (answered 88.9%, faithfulness 97.2%), which isn't like for like. Retrieval was compared on the same questions: hit@5 87.5% before, 96.2% after (#131). Whether faithfulness, now 94.0%, is lower because of reranking is part of #154.
 
+**The 5 unsupported sentences (#154)** come from 3 answers:
+
+- **living-wage** (1 sentence) is a real error, and retrieval caused it. Asked for the rate from April 2026, the answer gave £12.21, the rate for April 2025 to March 2026. The current rates table ranked 10th, but the reranker reads at most 3 passages of one Document, and 3 older rate tables of the same Document came first, so the current one never reached it. With reranking off, the answer was just as wrong. The fix adds up to 4 more passages to the reranker's 12, from Documents that reached their share of 3, without taking any other Document's place; an answer still takes at most 3 of a Document. The answer then gave £12.71, but twice of three it was hidden as unverified: its citation couldn't be checked against the table (#156). This question's hit@5 was also counted wrongly: "£12.71" appears in an apprentice example as well, so its expected passage is now the current rates table's row.
+- **conflict-irregular-method** (2 sentences): the model ran the old and new methods together, and added that the holiday entitlement calculator checks the new 5.6-week limit. The document says the calculator is for leave years before 1 April 2024. The answer was wrong.
+- **conflict-irregular-minimum** (2 sentences): the answer reads correctly against the documents ("up to a maximum amount of 5.6 weeks" against the 2019 "at least 5.6 weeks"). The report doesn't keep which passages each answer cited, so this can't be checked further. Asked again, the same answer was judged 2 of 2 supported.
+
+So the reranker didn't cause the lower faithfulness, but how many candidates it reads did. The conflict questions are left to #67. Faithfulness is expected to stay near 95% rather than clearly above it until #67: the conflict answers made 4 of the 5 sentences. The next combined report will show it.
+
 ### Earlier runs
 
 These results come from the first run on 2026-11-19 against the production Demo Collection, with 10 answerable questions answered. One answer of the 7 went unjudged (the judge's reply couldn't be read, since fixed), so faithfulness here is over 6 answers.

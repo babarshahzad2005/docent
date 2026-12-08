@@ -137,3 +137,48 @@ def test_the_reranker_reads_passages_from_more_than_one_document() -> None:
     found.append(replace(candidates(1)[0], document_id=other, content="newer version"))
 
     assert "newer version" in contents(reranked_pool(found))
+
+
+def test_the_reranker_chooses_among_more_of_a_documents_passages_than_an_answer_takes() -> None:
+    from dataclasses import replace
+
+    from docent_api.reranking import reranked_pool
+
+    # One Document's 4th passage was the current rates table, left out behind 3 older ones (#154).
+    one, other = uuid4(), uuid4()
+    found = [replace(p, document_id=one) for p in candidates(4)]
+    found += [replace(p, document_id=other) for p in candidates(12)]
+    found[3] = replace(found[3], content="current rates")
+
+    pool = reranked_pool(found)
+
+    assert "current rates" in contents(pool)
+    assert sum(p.document_id == one for p in pool) == 4
+
+
+def test_more_of_one_documents_passages_never_push_another_document_out() -> None:
+    from dataclasses import replace
+
+    from docent_api.reranking import reranked_pool
+
+    a, c, b = uuid4(), uuid4(), uuid4()
+    found = [replace(p, document_id=a) for p in candidates(6)]
+    found += [replace(p, document_id=c) for p in candidates(6)]
+    found.append(replace(candidates(1)[0], document_id=b, content="disagrees"))
+
+    pool = reranked_pool(found)
+
+    assert "disagrees" in contents(pool)
+    assert len(pool) <= 16
+
+
+def test_an_answer_still_takes_at_most_three_passages_from_one_document() -> None:
+    from dataclasses import replace
+
+    one, other = uuid4(), uuid4()
+    found = [replace(p, document_id=one) for p in candidates(8)]
+    found += [replace(p, document_id=other) for p in candidates(8)]
+
+    passages = asyncio.run(rerank(Reversing(), "q", found))
+
+    assert sum(p.document_id == one for p in passages) <= 3
