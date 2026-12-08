@@ -89,6 +89,32 @@ Secrets: `EVAL_DATABASE_URL` (the read-only user), `GEMINI_API_KEY`, `GROQ_API_K
 
 ## Results
 
+### The whole set (2026-12-07)
+
+The first combined nightly report of all 106 questions, with the reranker (#113). It combines three runs, one per third: [part 3](https://github.com/babarshahzad2005/docent/actions/runs/47518391710) (2026-12-05), [part 1](https://github.com/babarshahzad2005/docent/actions/runs/47647694605) (2026-12-06) and [part 2](https://github.com/babarshahzad2005/docent/actions/runs/47834106930) (2026-12-07). Answer model `groq:openai/gpt-oss-120b`, judge `gemini:gemini-3.5-flash-lite`.
+
+| Metric | Result | Target |
+| --- | --- | --- |
+| hit@5 | 96.2% (77 of 80) | ≥ 90% |
+| Faithfulness | 94.0% (78 of 83 sentences) | ≥ 95% |
+| Unanswerable declined | 100% (26 of 26) | ≥ 90% |
+| Answerable answered | 88.8% (71 of 80) | |
+| Conflicts both retrieved | 100% (5 of 5) | |
+| Conflicts noticed | 20% (1 of 5) | |
+| Answers judged | 70 of 71 | |
+
+Faithfulness is just under its target. Five sentences of 83 weren't supported by the passages they cited, by the judge's reading: 3 of 23 in part 3, 2 of 33 in part 1, none of 27 in part 2. Only 2 of the 5 come from the last two nights, so it is close to the line rather than clearly below it, and the nightly runs will show which way it goes. A claim that fails the live quote check is still removed before readers see it (ADR 0007); the judge measures what passes that check. Conflicts noticed is what #67 works on.
+
+**Speed**, from the live Answer Log (answered questions, 2026-11-17 to 2026-12-05), measured from the deployment in Singapore:
+
+| Answer model | Answers | First token p50 / p95 | Whole answer p50 / p95 |
+| --- | --- | --- | --- |
+| gpt-oss-120b (Groq) | 34 | 651 ms / 1,047 ms | 1.6 s / 3.2 s |
+| Qwen 3.8 27B (Groq, first fallback) | 5 | 398 ms / 884 ms | 1.4 s / 1.8 s |
+| Gemini Flash-Lite (last fallback) | 8 | 2.3 s / 6.3 s | 3.2 s / 7.1 s |
+
+### Earlier runs
+
 These results come from the first run on 2026-11-19 against the production Demo Collection, with 10 answerable questions answered. One answer of the 7 went unjudged (the judge's reply couldn't be read, since fixed), so faithfulness here is over 6 answers.
 
 The nightly full run on 2026-11-20 (all 36 answerable and conflict questions, before the per-Document cap) gave:

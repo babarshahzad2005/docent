@@ -98,19 +98,20 @@ Answer quality is measured on the **Eval Set**: 106 reviewed questions about the
 
 | Metric | Result | Target | How it's measured |
 | --- | --- | --- | --- |
-| Retrieval hit@5 | **91.7%** (33 of 36) | ≥ 90% | An expected passage among the top 5 retrieved |
-| Faithfulness | **97.2%** (35 of 36 sentences) | ≥ 95% | Answer sentences a judge model (Gemini, never the answer model) finds supported by the passages they cite. Spot-checked by hand on 20% of items: 13 of 13 agreed ([judge-spot-check.md](evals/judge-spot-check.md)) |
-| Unanswerable questions declined | **100%** (14 of 14) | ≥ 90% | Unanswerable questions declined: by a similarity threshold before the model (chosen on the set), or by the model |
-| Answerable and conflict questions answered | **88.9%** (32 of 36) | | Answered, not declined or hidden for failing citation checks |
-| Documents that disagree noticed | 1 of 3 | | A "Your documents disagree" notice naming both versions (#67 improves this) |
+| Retrieval hit@5 | **96.2%** (77 of 80) | ≥ 90% | An expected passage among the top 5 retrieved, after reranking |
+| Faithfulness | **94.0%** (78 of 83 sentences) | ≥ 95% | Answer sentences a judge model (Gemini, never the answer model) finds supported by the passages they cite. Spot-checked by hand on 20% of items: 13 of 13 agreed ([judge-spot-check.md](evals/judge-spot-check.md)) |
+| Unanswerable questions declined | **100%** (26 of 26) | ≥ 90% | Unanswerable questions declined: by a similarity threshold before the model (chosen on the set), or by the model |
+| Answerable and conflict questions answered | **88.8%** (71 of 80) | | Answered, not declined or hidden for failing citation checks |
+| Documents that disagree: both retrieved | **100%** (5 of 5) | | Both versions among the passages the answer is given |
+| Documents that disagree: noticed | 1 of 5 | | A "Your documents disagree" notice naming both versions (#67 improves this) |
 
-hit@5 comes from a CI run on 2026-11-20, with the per-Document cap. The answer metrics come from that night's full run, made before the cap. Every Citation is also checked live against its passage by quote matching (ADR 0007), and a claim that can't be tied to its passage is removed before the reader sees the final answer.
+All figures come from the nightly report of 2026-12-07, which combines the runs of 5, 6 and 7 December, one per third of the set ([details](evals/README.md#results)). Faithfulness is just under its target: 5 sentences of 83 weren't supported by the passages they cited, 3 of them from one night. Every Citation is also checked live against its passage by quote matching (ADR 0007), and a claim that can't be tied to its passage is removed before the reader sees the final answer.
 
-**Speed**, measured from the deployment in Singapore (ADR 0010; from the 4 answers so far):
+**Speed**, measured from the deployment in Singapore (ADR 0010), over 34 live answers from 17 November to 5 December:
 
-- Time to first token, p50: 668 ms on gpt-oss-120b. The target is under 1.5 s.
-- Whole answer: 1.6 s p50 and 2.0 s p95. The target is p95 under 8 s.
-- If gpt-oss-120b fails, Qwen 3.8 27B on Groq answers, at about 0.3–0.8 s to first token (timed from a laptop), then Gemini Flash-Lite.
+- Time to first token: 651 ms p50, 1.05 s p95, on gpt-oss-120b. The target is under 1.5 s.
+- Whole answer: 1.6 s p50 and 3.2 s p95. The target is p95 under 8 s.
+- If gpt-oss-120b fails, Qwen 3.8 27B on Groq answers (398 ms to first token, p50, over 5 answers), then Gemini Flash-Lite (2.3 s, over 8).
 
 **Cost per answer: $0.** Every model runs on a free tier (Groq for answers, Google Gemini for embeddings), and the whole stack is on free hosting tiers. The 3 real answers logged with token counts (the Answer Log, before quotes were added) averaged about 2,300 prompt tokens and 90 answer tokens. With the quotes that verification needs, and 8 passages, the Eval Set's answers come to about 4,500 tokens each. Groq's free tier allows about 200,000 tokens a day for the answer model, which bounds both traffic and the nightly eval.
 
