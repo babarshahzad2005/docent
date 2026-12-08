@@ -168,7 +168,28 @@
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* No grey flash over a tapped control: each has its own pressed state. */
+    -webkit-tap-highlight-color: transparent;
+    /* No font inflation when a phone turns sideways. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     @apply font-sans;
+  }
+
+  /* A tap fires at once: no wait to see whether it is a double-tap zoom. */
+  button,
+  a,
+  summary,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Holding a finger on a control doesn't select its label or open the link callout. */
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
 
   body {
@@ -203,5 +224,18 @@
     [data-slot="sheet-content"] {
       translate: none !important;
     }
+  }
+}
+
+/*
+ * iOS zooms the page into any text field under 16px and doesn't zoom back out. On touch
+ * screens fields are 16px; zoom itself stays allowed. Unlayered, so it wins over the fields'
+ * own text-size utilities.
+ */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
