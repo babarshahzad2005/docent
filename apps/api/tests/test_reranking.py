@@ -156,6 +156,22 @@ def test_the_reranker_chooses_among_more_of_a_documents_passages_than_an_answer_
     assert sum(p.document_id == one for p in pool) == 4
 
 
+def test_more_of_one_documents_passages_never_push_another_document_out() -> None:
+    from dataclasses import replace
+
+    from docent_api.reranking import reranked_pool
+
+    a, c, b = uuid4(), uuid4(), uuid4()
+    found = [replace(p, document_id=a) for p in candidates(6)]
+    found += [replace(p, document_id=c) for p in candidates(6)]
+    found.append(replace(candidates(1)[0], document_id=b, content="disagrees"))
+
+    pool = reranked_pool(found)
+
+    assert "disagrees" in contents(pool)
+    assert len(pool) <= 16
+
+
 def test_an_answer_still_takes_at_most_three_passages_from_one_document() -> None:
     from dataclasses import replace
 

@@ -200,8 +200,8 @@ def candidates(
     return _details(conn, fused, vector_ids, keyword_ids, similarity)
 
 
-def spread(passages: list[Passage], limit: int, per_document: int = PER_DOCUMENT) -> list[Passage]:
-    """The `limit` passages an answer gets, best first: at most `per_document` from one Document,
+def spread(passages: list[Passage], limit: int) -> list[Passage]:
+    """The `limit` passages an answer gets, best first: at most PER_DOCUMENT from one Document,
     so a disagreeing one isn't crowded out, but only giving way to other Documents' passages
     that rank near the top (within twice `limit`); otherwise the best remain. The passage
     closest in meaning always stays, since the weak-retrieval decline depends on it."""
@@ -222,7 +222,7 @@ def spread(passages: list[Passage], limit: int, per_document: int = PER_DOCUMENT
             break
         if passage.chunk_id in keep:
             continue
-        if per.get(passage.document_id, 0) < per_document:
+        if per.get(passage.document_id, 0) < PER_DOCUMENT:
             keep.add(passage.chunk_id)
             per[passage.document_id] = per.get(passage.document_id, 0) + 1
     for passage in passages:  # not enough near-top Documents: the best of the rest
