@@ -182,13 +182,22 @@ def test_a_document_further_down_than_the_top_is_not_compared() -> None:
     assert to_compare(far, {1}) == []
 
 
-def test_a_cited_document_of_another_date_is_compared_wherever_it_is() -> None:
+def test_an_older_document_is_compared_wherever_the_cited_one_is() -> None:
     filler = [
         passage(REFORMS, "reforms-2024.md", f"Filler {n}.", date(2024, 1, 1))
         for n in range(CHECK_TOP)
     ]
     current = passage(CURRENT, "current.md", "Leave accrues as hours are worked.", date(2026, 1, 1))
     assert to_compare([*filler, current, PASSAGES[1]], {CHECK_TOP + 1}) == [1, CHECK_TOP + 1]
+
+
+def test_a_newer_document_the_answer_does_not_cite_is_not_compared() -> None:
+    # The notice says the answer follows the newest version, so that must be a cited one.
+    assert to_compare(PASSAGES, {2}) == []
+
+
+def test_cited_documents_of_two_dates_are_compared_on_their_own() -> None:
+    assert to_compare(PASSAGES[:2], {1, 2}) == [1, 2]
 
 
 def test_the_reply_is_read_only_for_passages_the_check_was_shown() -> None:
@@ -201,20 +210,28 @@ def test_the_reply_is_read_only_for_passages_the_check_was_shown() -> None:
 
 
 def test_a_disagreement_the_check_finds_becomes_the_notice() -> None:
-    model = Replies('[1] "12.07% of hours worked"\n[2] "at least 5.6 weeks"')
-    versions = asyncio.run(check_conflict(model, "How is leave worked out?", PASSAGES, {1}))
-    assert versions is not None
+    reply = '[1] "12.07% of hours worked"\n[2] "at least 5.6 weeks"'
+    model = Replies(reply)
+    versions, raw = asyncio.run(check_conflict(model, "How is leave worked out?", PASSAGES, {1}))
+    assert versions is not None and raw == reply
     assert [v.document_name for v in versions] == ["reforms-2024.md", "guidance-2019.pdf"]
     assert "[2] Source" in model.shown[0] and "[3] Source" not in model.shown[0]
 
 
 def test_no_notice_when_the_check_finds_no_disagreement_or_misquotes() -> None:
-    assert asyncio.run(check_conflict(Replies("NONE"), "q", PASSAGES, {1})) is None
+    assert asyncio.run(check_conflict(Replies("NONE"), "q", PASSAGES, {1})) == (None, "NONE")
     misquoted = Replies('[1] "12.07% of hours worked"\n[2] "at most 4 weeks"')
-    assert asyncio.run(check_conflict(misquoted, "q", PASSAGES, {1})) is None
+    assert asyncio.run(check_conflict(misquoted, "q", PASSAGES, {1}))[0] is None
+
+
+def test_no_notice_when_the_newest_version_is_not_one_the_answer_cites() -> None:
+    current = passage(CURRENT, "current.md", "Leave accrues as hours are worked.", date(2026, 1, 1))
+    passages = [current, *PASSAGES[:2]]
+    model = Replies('[2] "12.07% of hours worked"\n[3] "at least 5.6 weeks"')
+    assert asyncio.run(check_conflict(model, "q", passages, {1}))[0] is None
 
 
 def test_no_call_when_there_is_nothing_to_compare() -> None:
     model = Replies("NONE")
-    assert asyncio.run(check_conflict(model, "q", PASSAGES[:1], {1})) is None
+    assert asyncio.run(check_conflict(model, "q", PASSAGES[:1], {1})) == (None, None)
     assert model.shown == []

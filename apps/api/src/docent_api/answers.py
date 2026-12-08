@@ -233,26 +233,45 @@ def _quoted(numbered: Iterable[tuple[int, Passage]]) -> str:
     )
 
 
+CHECK_SECONDS = 20  # the answer is finished: don't keep the reader waiting on its notice
+
+
+def conflict_check_prompt(question: str, passages: Sequence[Passage], numbers: list[int]) -> str:
+    """The dedicated check's prompt (#67): just the passages `to_compare` picked."""
+    shown = _quoted((n, passages[n - 1]) for n in numbers)
+    return f"Passages:\n\n{shown}\n\nQuestion: {question}"
+
+
+def read_conflict_check(
+    raw: str, numbers: list[int], passages: Sequence[Passage], cited: Collection[int]
+) -> list[Version] | None:
+    """The check's notice, or None. Each value must be in its passage, as quoted, and the
+    newest version must be one the answer cites: the notice says the answer follows it."""
+    versions = notice(checked_entries(raw, numbers), passages)
+    if versions is None or versions[0].number not in cited:
+        return None
+    return versions
+
+
 async def check_conflict(
     generator: Generator, question: str, passages: Sequence[Passage], cited: Collection[int]
-) -> list[Version] | None:
-    """When the answer named no disagreement but was given a passage from a Document of
-    another date near the top, ask once whether they disagree (#67): the notice, or None.
-    Each value must still be in its passage, as quoted."""
+) -> tuple[list[Version] | None, str | None]:
+    """When the answer named no disagreement, ask once whether the passages `to_compare`
+    picks disagree (#67): the notice or None, and the check's reply (None if not asked)."""
     numbers = to_compare(passages, cited)
     if not numbers:
-        return None
-    shown = _quoted((n, passages[n - 1]) for n in numbers)
+        return None, None
     raw = ""
-    async for event in generator.generate(
-        CHECK_SYSTEM,
-        [Message("user", f"Passages:\n\n{shown}\n\nQuestion: {question}")],
-        max_output_tokens=MAX_ANSWER_TOKENS,
-        temperature=0,
-    ):
-        if isinstance(event, TextDelta):
-            raw += event.text
-    return notice(checked_entries(raw, numbers), passages)
+    async with asyncio.timeout(CHECK_SECONDS):
+        async for event in generator.generate(
+            CHECK_SYSTEM,
+            [Message("user", conflict_check_prompt(question, passages, numbers))],
+            max_output_tokens=MAX_ANSWER_TOKENS,
+            temperature=0,
+        ):
+            if isinstance(event, TextDelta):
+                raw += event.text
+    return read_conflict_check(raw, numbers, passages, cited), raw
 
 
 def _effective(passage: Passage) -> str:
@@ -298,6 +317,7 @@ class Turn:
     history: list[EarlierTurn] = field(default_factory=list)  # earlier turns, oldest first
     rewritten: str | None = None  # a follow-up, rewritten to stand on its own
     conflict: list[Version] | None = None  # when its Documents disagree
+    conflict_check: str | None = None  # the dedicated check's reply, when it ran (#67)
     channel: str = "app"  # where it was asked, for the Answer Log: "app", "public" or "api"
     api_key_id: UUID | None = None  # the API Key that asked (channel "api")
     log_id: UUID = field(default_factory=uuid4)  # its Answer Log entry, once saved
@@ -448,23 +468,28 @@ async def answer(
                 turn.answer += rest
                 yield Delta(rest)
             outcome = _verify(turn)
+            # The answer is finished: a reader who leaves during the check keeps it.
+            status = "complete"
             if outcome == "answered" and turn.conflict is None:
                 try:
-                    turn.conflict = await check_conflict(
+                    turn.conflict, turn.conflict_check = await check_conflict(
                         generator,
                         turn.standalone,
                         turn.passages,
                         cited_numbers(turn.answer, len(turn.passages)),
                     )
-                except ProviderError as error:  # the answer stands without the notice
-                    logger.warning("conflict check failed for %s: %s", turn.message_id, error)
-            status = "complete"
+                except Exception:  # the notice is extra: the answer stands without it
+                    logger.exception("conflict check failed for message %s", turn.message_id)
         verification = turn.verification
         turn.cited = (
             _closest(turn.passages)
             if outcome == "declined"
             else cited_numbers(turn.answer, len(turn.passages))
         )
+        if outcome == "answered" and turn.conflict:
+            # Each version opens its passage, so keep it as a Citation (an older one may not be
+            # cited in the answer's text).
+            turn.cited += [v.number for v in turn.conflict if v.number not in turn.cited]
         yield Completed(
             message_id=_text(turn.message_id),
             outcome=outcome,
@@ -732,7 +757,11 @@ def _finish(
                 "input": usage.input_tokens if usage else None,
                 "output": usage.output_tokens if usage else None,
                 "raw": turn.raw or None,
-                "verification": Jsonb(verification.log()) if verification else None,
+                "verification": (
+                    Jsonb(verification.log() | {"conflict_check": turn.conflict_check})
+                    if verification
+                    else None
+                ),
                 "decline_reason": turn.decline_reason,
                 "rewritten": turn.rewritten,
                 "conflict": Jsonb(as_records(turn.conflict)) if turn.conflict else None,
