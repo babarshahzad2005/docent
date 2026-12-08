@@ -231,6 +231,7 @@ function RenameForm({
           required
           maxLength={80}
           autoComplete="off"
+          enterKeyHint="done"
           value={value}
           aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? problemId : undefined}

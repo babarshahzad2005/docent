@@ -115,6 +115,8 @@ function PageForm({
           id={inputId}
           type="text"
           inputMode="url"
+          enterKeyHint="go"
+          autoCapitalize="none"
           autoComplete="url"
           spellCheck={false}
           required

@@ -43,6 +43,7 @@ export function AskBox({
         rows={1}
         value={question}
         maxLength={2000}
+        enterKeyHint="send"
         placeholder={placeholder}
         onChange={(event) => setQuestion(event.target.value)}
         onKeyDown={(event) => {
