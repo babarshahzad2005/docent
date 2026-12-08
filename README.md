@@ -8,6 +8,17 @@
 
 [**Live app**](https://docent-tan.vercel.app) · [**Try the demo**](https://docent-tan.vercel.app/demo) (no sign-in) · [**Widget on a website**](https://babarshahzad2005.github.io/docent/) · [**API docs**](https://docent-api-five.vercel.app/docs)
 
+<table>
+<tr>
+<td align="center"><h3>96%</h3>right passage in the top 5</td>
+<td align="center"><h3>100%</h3>of unanswerable questions declined</td>
+<td align="center"><h3>1.8 s</h3>median answer, start to finish</td>
+<td align="center"><h3>$0</h3>a month to run, all of it</td>
+</tr>
+</table>
+
+<sub>Measured on 106 reviewed questions, nightly in CI. <a href="#results">How</a>.</sub>
+
 > **Status:** v0.3 is released: public collections, an embeddable widget, and a REST API. v1.0 closes milestone M5. See the [roadmap](#roadmap).
 
 ---
@@ -68,6 +79,72 @@ All figures come from the nightly report of 2026-12-07, which combines the runs 
 | Whole answer, question to last word | 1.8 s | 3.3 s | p95 < 8 s |
 
 **Cost per answer: $0.** Every model runs on a free tier and the whole stack is on free hosting. An answer with its verification quotes is about 4,500 tokens. Groq's free allowance of about 200,000 tokens a day for the answer model is the real limit, on both traffic and the nightly eval.
+
+## Hard problems, solved
+
+Each of these started as a wrong or missing answer, was traced to its cause, and was fixed with a test that would catch it again.
+
+<details open>
+<summary><strong>A correct answer, hidden as "unverified"</strong></summary>
+
+Asked for the minimum wage from April 2026, Docent answered correctly (£12.71) but hid the answer. The model had quoted a table row and then its column heading, `"April 2026 | £12.71 … 21 and over"`. In the document the heading comes first, and quote parts must appear in the passage's order, so the quote failed and the answer was thrown away.
+
+**Fix:** a quote is still checked in order first. Only when every part lies within a table's lines may the parts appear in any order, so prose keeps the strict rule. Markdown tables and the `a | b` rows extracted from Word and web pages are both covered. ([#157](https://github.com/babarshahzad2005/docent/pull/157))
+</details>
+
+<details>
+<summary><strong>The right passage never reached the reranker</strong></summary>
+
+The same question once got last year's rate, £12.21. The current rates table ranked 10th in search, but to keep answers varied, only 3 passages per document went on to the reranker, and three older tables from the same page came first. The reranker never saw the right one, so reranking couldn't fix it.
+
+**Fix:** the reranker still gets the varied pool, plus up to 4 more near-top passages from documents that hit their limit. Nothing is swapped out, so a document that disagrees can't be pushed aside. ([#155](https://github.com/babarshahzad2005/docent/pull/155))
+</details>
+
+<details>
+<summary><strong>Noticing when documents disagree</strong></summary>
+
+Asked to list disagreements itself, the answer model noticed only 1 of 5, even though both versions were retrieved every time. A dedicated second check now compares the answer's sources with any older document near the top. Its first version found nothing at all: the reasoning model spent its 200-token budget thinking, and every reply was cut off mid-quote.
+
+**Fix:** a proper budget, and a check that is safe by construction:
+- every value it reports must be quoted from its passage, or the notice is dropped
+- the notice's newest version must be one the answer actually cites
+- a failure or timeout never costs the reader the answer
+
+In local runs it went from 0 to 4 of the 5 test questions. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
+</details>
+
+<details>
+<summary><strong>Proving that nothing leaks between users</strong></summary>
+
+Access rules live inside the retrieval query, so a passage you may not read is never retrieved in the first place. [`test_leaks.py`](apps/api/tests/test_leaks.py) calls every API endpoint as an Owner, Editor, Viewer, removed member and stranger across two Collections. It fails the build if anyone sees what they shouldn't, or if a new endpoint isn't covered at all.
+</details>
+
+<details>
+<summary><strong>A real product on a $0 budget</strong></summary>
+
+Free tiers have hard limits, and the design works within them instead of pretending they aren't there:
+- **No always-on server:** the API runs as serverless functions, and a `pg_cron` job in the database starts each ingestion batch ([ADR 0008](docs/adr/0008-api-on-vercel-functions.md)).
+- **The nightly eval:** it answers a different third of the set each night, so it fits the answer model's daily allowance. The thirds are then combined into one whole-set report ([#130](https://github.com/babarshahzad2005/docent/issues/130)).
+- **Running out of quota:** when the embedding quota runs out, uploads say **Paused, resumes at 1:00 PM** in your own time zone, instead of looking stuck ([#144](https://github.com/babarshahzad2005/docent/pull/144)).
+- **Choosing the models:** they were picked by measuring each provider's real limits and speed ([ADR 0010](docs/adr/0010-model-choice-by-measured-quota.md)).
+</details>
+
+<details>
+<summary><strong>Documents that try to give orders</strong></summary>
+
+Uploaded text goes into a prompt, so a document could try to instruct the model. Every passage is fenced. A document can't close its own fence or fake a source line, so it can't pose as another passage or as the question. The prompt treats passages as quoted material, and every claim must still be quoted from a real passage to survive verification.
+</details>
+
+## By the numbers
+
+| | |
+| --- | --- |
+| **87** | pull requests merged, each one through CI and review |
+| **106** | eval questions, every one reviewed by hand |
+| **550+** | API tests, including the cross-role leak tests, run against a real Postgres in CI |
+| **180** | web tests, with automated WCAG 2.2 AA accessibility checks |
+| **11** | architecture decision records |
+| **8** | checks on every pull request, from type checking to answer quality |
 
 ## Features
 
