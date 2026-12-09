@@ -97,6 +97,8 @@ All figures come from the nightly report of 2026-12-07, which combines the runs 
 | First token from the answer model | 665 ms | 944 ms | < 1.5 s |
 | Whole answer, question to last word | 1.8 s | 3.3 s | p95 < 8 s |
 
+**First run: 46 seconds** from signing up to the first cited answer, without instructions (target: under 3 minutes). A new account was made, a document uploaded and a question asked about it, timed with a stopwatch.
+
 **Cost per answer: $0.** Every model runs on a free tier and the whole stack is on free hosting. An answer with its verification quotes is about 4,500 tokens. Groq's free allowance of about 200,000 tokens a day for the answer model is the real limit, on both traffic and the nightly eval.
 
 **Under load**, on the live free tiers ([method and full results](docs/load-test.md)):
