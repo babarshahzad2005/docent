@@ -99,6 +99,16 @@ All figures come from the nightly report of 2026-12-07, which combines the runs 
 
 **Cost per answer: $0.** Every model runs on a free tier and the whole stack is on free hosting. An answer with its verification quotes is about 4,500 tokens. Groq's free allowance of about 200,000 tokens a day for the answer model is the real limit, on both traffic and the nightly eval.
 
+**Under load**, on the live free tiers ([method and full results](docs/load-test.md)):
+
+| Askers at once | Answered | p50 | p95 |
+|---|---|---|---|
+| 5 | 5 of 5 | 3.1 s | 4.6 s |
+| 10 | 7 of 10 (3 hit the answer model's per-minute limit) | 2.8 s | 3.4 s |
+| 20 | 20 of 20 | 2.6 s | 3.5 s |
+
+About 50 pages (13 documents) went from upload to fully indexed in 4 minutes, held back by the free embedding tier's 100 texts a minute. 50 askers and 1,000 pages weren't run, because either would use up the free daily quota the live site shares with everyone. [What a paid tier would change](docs/load-test.md#what-a-paid-tier-would-change).
+
 ## Hard problems, solved
 
 Each of these started as a wrong or missing answer, was traced to its cause, and was fixed with a test that would catch it again.
