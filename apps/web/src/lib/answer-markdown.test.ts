@@ -21,6 +21,12 @@ describe("Blocks", () => {
     expect(blocks[0]).toMatchObject({ kind: "list", first: 3 });
   });
 
+  it("keeps an indented paragraph inside its list item", () => {
+    const blocks = parseAnswer("1. Item\n\n   More detail.\n2. Next\n\nAfter.");
+    expect(blocks.map((b) => b.kind)).toEqual(["list", "paragraph"]);
+    expect(blocks[0]).toMatchObject({ items: [expect.anything(), expect.anything()] });
+  });
+
   it("treats # lines as headings and leaves other symbols as text", () => {
     const blocks = parseAnswer("## Holiday\n<b>not html</b> [link](x)");
     expect(blocks[0].kind).toBe("heading");
@@ -56,6 +62,9 @@ describe("Inline", () => {
 
   it("shows an unclosed ** as bold while streaming only", () => {
     expect(parseInline("1. **Ori", 0, true).map((n) => n.kind)).toEqual(["text", "strong"]);
+    expect(parseInline("**Orient*", 0, true)).toEqual([
+      { kind: "strong", children: [{ kind: "text", text: "Orient", start: 2 }] },
+    ]);
     expect(parseInline("1. **Ori", 0, false)).toEqual([
       { kind: "text", text: "1. **Ori", start: 0 },
     ]);

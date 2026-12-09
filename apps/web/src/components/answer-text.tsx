@@ -63,12 +63,25 @@ export function AnswerText({
     nodes.map((node, i) => {
       const k = `${key}.${i}`;
       if (node.kind === "text") return text(node.text, node.start, k);
-      if (node.kind === "code")
-        return (
+      if (node.kind === "code") {
+        const code = (
           <code key={k} className="rounded bg-muted px-1 font-mono text-[0.85em]">
             {node.text}
           </code>
         );
+        // Code in a sentence being removed fades with the rest of it.
+        return ranges.some(([a, b]) => node.start >= a && node.start < b) ? (
+          <span
+            key={k}
+            data-fading
+            className="opacity-0 transition-opacity duration-150 ease-(--ease-out) starting:opacity-100"
+          >
+            {code}
+          </span>
+        ) : (
+          code
+        );
+      }
       const Tag = node.kind === "strong" ? "strong" : "em";
       return (
         <Tag key={k} className={node.kind === "strong" ? "font-semibold" : undefined}>
@@ -81,7 +94,7 @@ export function AnswerText({
     const end = last ? caret : null;
     if (b.kind === "list") {
       const items = b.items.map((item, j) => (
-        <li key={j} className="pl-1 whitespace-pre-wrap">
+        <li key={j} className="pl-1 whitespace-pre-line">
           {inline(item, `${i}.${j}`)}
           {j === b.items.length - 1 && end}
         </li>
@@ -101,7 +114,7 @@ export function AnswerText({
       );
     }
     return (
-      <p key={i} className={`whitespace-pre-wrap ${b.kind === "heading" ? "font-semibold" : ""}`}>
+      <p key={i} className={`whitespace-pre-line ${b.kind === "heading" ? "font-semibold" : ""}`}>
         {inline(b.content, String(i))}
         {end}
       </p>

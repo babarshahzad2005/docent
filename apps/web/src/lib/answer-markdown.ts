@@ -15,7 +15,7 @@ export type Block =
   | { kind: "heading"; content: Inline[] }
   | { kind: "list"; ordered: boolean; first: number; items: Inline[][] };
 
-const ORDERED = /^ {0,3}(\d{1,3})[.)][ \t]+/;
+const ORDERED = /^ {0,3}(\d{1,2})[.)][ \t]+/;
 const BULLET = /^ {0,3}[-*•][ \t]+/;
 const HEADING = /^ {0,3}#{1,6}[ \t]+/;
 
@@ -53,8 +53,7 @@ export function parseAnswer(answer: string, streaming = false): Block[] {
     const heading = HEADING.exec(line);
 
     if (line.trim() === "") {
-      endParagraph();
-      endItem(); // a blank line between items keeps the list going
+      endParagraph(); // a blank line inside a list keeps it, and its last item, going
     } else if (ordered || bullet) {
       endParagraph();
       const isOrdered = ordered !== null;
@@ -115,10 +114,9 @@ export function parseInline(text: string, start: number, open = false): Inline[]
   const unclosed = open ? text.indexOf("**", last) : -1;
   if (unclosed !== -1 && /\S/.test(text.slice(unclosed + 2))) {
     plain(last, unclosed);
-    nodes.push({
-      kind: "strong",
-      children: parseInline(text.slice(unclosed + 2), start + unclosed + 2),
-    });
+    // "**Orient*" is one character from closing: the half-typed mark isn't shown either.
+    const body = text.slice(unclosed + 2).replace(/\*$/, "");
+    nodes.push({ kind: "strong", children: parseInline(body, start + unclosed + 2) });
   } else {
     plain(last, text.length);
   }
