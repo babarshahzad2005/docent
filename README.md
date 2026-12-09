@@ -109,7 +109,7 @@ Asked to list disagreements itself, the answer model noticed only 1 of 5, even t
 - the notice's newest version must be one the answer actually cites
 - a failure or timeout never costs the reader the answer
 
-In local runs it flags 3 to 4 of the 5 test questions, up from 0. The misses are the model judging that nothing disagrees; a wrong notice is never shown. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
+In local runs it flags 3 to 4 of the 5 test questions, up from 0. The misses are the model judging that nothing disagrees; a notice is only shown when every value in it is quoted from its source. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
 </details>
 
 <details>
