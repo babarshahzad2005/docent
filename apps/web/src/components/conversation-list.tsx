@@ -26,6 +26,7 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  const opening = useRef(false);
   const searching = search.trim() !== "";
 
   useEffect(() => {
@@ -69,8 +70,12 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
   // Into the field when it opens; back to the icon once it is drawn again, so the
   // keyboard doesn't lose its place.
   useEffect(() => {
-    if (open) input.current?.focus();
-    else if (refocus.current) {
+    // Only when the reader moved it: these effects also rerun when a page left behind
+    // is shown again (Back), and focus must stay where Back left it.
+    if (open && opening.current) {
+      opening.current = false;
+      input.current?.focus();
+    } else if (!open && refocus.current) {
       refocus.current = false;
       toggle.current?.focus();
     }
@@ -98,7 +103,10 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
             size="icon"
             aria-label="Search conversations"
             className="text-muted-foreground"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              opening.current = true;
+              setOpen(true);
+            }}
           >
             <SearchIcon aria-hidden="true" />
           </Button>
@@ -133,13 +141,13 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
                 else close();
               }
             }}
-            className="h-9 w-full rounded-lg bg-muted pr-9 pl-9 text-meta text-foreground placeholder:text-muted-foreground focus-visible:shadow-[inset_0_0_0_1px_var(--brand)] focus-visible:outline-none pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full rounded-lg bg-muted pr-9 pl-9 text-meta pointer-coarse:pr-12 text-foreground placeholder:text-muted-foreground pointer-coarse:h-11 [&::-webkit-search-cancel-button]:hidden"
           />
           <Button
             variant="ghost"
             size="icon"
             aria-label="Close search"
-            className="absolute top-1/2 right-1 size-7 -translate-y-1/2 text-muted-foreground pointer-coarse:size-9"
+            className="absolute top-1/2 right-1 size-7 -translate-y-1/2 text-muted-foreground pointer-coarse:right-0 pointer-coarse:size-11"
             onClick={close}
           >
             <XIcon aria-hidden="true" />
@@ -193,15 +201,18 @@ export function ConversationList({ recent: loaded }: { recent: ConversationSumma
 
 /** The first place `term` appears in `text`, marked in the citation yellow. */
 function Highlighted({ text, term }: { text: string; term: string }) {
-  const at = term ? text.toLowerCase().indexOf(term.toLowerCase()) : -1;
-  if (at < 0) return text;
+  // Matched in the original text, so letters that change length in lower case can't shift it.
+  const pattern = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = term ? new RegExp(pattern, "i").exec(text) : null;
+  if (!match) return text;
+  const [at, end] = [match.index, match.index + match[0].length];
   return (
     <>
       {text.slice(0, at)}
       <mark className="rounded-[3px] bg-[var(--mark)] px-px text-[var(--mark-text)]">
-        {text.slice(at, at + term.length)}
+        {text.slice(at, end)}
       </mark>
-      {text.slice(at + term.length)}
+      {text.slice(end)}
     </>
   );
 }

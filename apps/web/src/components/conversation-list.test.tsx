@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 
@@ -79,6 +80,40 @@ describe("Searching conversations", () => {
 });
 
 describe("Opening and closing the search", () => {
+  it("marks a match with special characters, as typed", async () => {
+    actions.searchConversations.mockResolvedValue({
+      ok: true,
+      value: [chat("c3", "My C++ notes")],
+    });
+    render(<ConversationList recent={RECENT} />);
+
+    await userEvent.type(await openSearch(), "c++");
+
+    expect(await screen.findByText("C++", { selector: "mark" })).toBeTruthy();
+  });
+
+  it("doesn't take focus when shown again, only when opened", async () => {
+    const { rerender } = render(
+      <Activity mode="visible">
+        <ConversationList recent={RECENT} />
+      </Activity>,
+    );
+    await openSearch();
+    rerender(
+      <Activity mode="hidden">
+        <ConversationList recent={RECENT} />
+      </Activity>,
+    );
+    (document.activeElement as HTMLElement | null)?.blur();
+    rerender(
+      <Activity mode="visible">
+        <ConversationList recent={RECENT} />
+      </Activity>,
+    );
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("waits behind an icon, and opens focused", async () => {
     const { container } = render(<ConversationList recent={RECENT} />);
     expect(screen.queryByRole("searchbox")).toBeNull();
