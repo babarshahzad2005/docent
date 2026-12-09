@@ -44,6 +44,26 @@ describe("plainMarkdown", () => {
   });
 });
 
+describe("Tables and line breaks", () => {
+  it("reads a table as rows of cells, without its separator row", () => {
+    const table =
+      "The rates change on 1 April every year.\n\n| | 21 and over | 18 to 20 |\n| --- | :---: | ---: |\n| April 2026 | £12.71 | £10.85 |";
+    expect(plainMarkdown(table)).toBe(
+      "The rates change on 1 April every year.\n\n21 and over · 18 to 20\nApril 2026 · £12.71 · £10.85",
+    );
+  });
+
+  it("joins lines wrapped inside a paragraph, and keeps list items apart", () => {
+    expect(plainMarkdown("A long sentence\nwrapped here.\n\n- one\n- two\nafter")).toBe(
+      "A long sentence wrapped here.\n\n• one\n• two\nafter",
+    );
+  });
+
+  it("leaves a lone pipe in prose alone", () => {
+    expect(plainMarkdown("cat a | grep b")).toBe("cat a | grep b");
+  });
+});
+
 describe("isMarkdown", () => {
   it("knows Markdown Documents by name", () => {
     expect(isMarkdown("readme.md")).toBe(true);

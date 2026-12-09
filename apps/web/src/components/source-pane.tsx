@@ -254,7 +254,10 @@ function SourceBody({
             {context.message}
           </p>
         )}
-        <div className="flex max-w-[34em] flex-col gap-4 font-serif text-source text-pretty">
+        {/* A Markdown passage keeps its table rows, list items and paragraph breaks (#170). */}
+        <div
+          className={`flex max-w-[34em] flex-col gap-4 font-serif text-source text-pretty ${isMarkdown(source.document_name) ? "whitespace-pre-line" : ""}`}
+        >
           {before && <p className="text-text-context">{before}</p>}
           {passage && (
             <p>
