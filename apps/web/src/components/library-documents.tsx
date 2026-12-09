@@ -1304,8 +1304,11 @@ function EffectiveDate({
         setSaving(true);
         const message = await onChange(value);
         setSaving(false);
-        if (message) setProblem(message);
-        else close();
+        if (message) {
+          setProblem(message);
+          // Save was disabled while saving, which drops focus; back in the form, Escape works.
+          input.current?.focus();
+        } else close();
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !saving) {
