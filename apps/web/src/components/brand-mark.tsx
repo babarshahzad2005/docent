@@ -5,7 +5,7 @@ export const D_PATH =
 export function BrandMark({ size = 24 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
-      <rect x="4.5" y="18" width="23" height="6.2" rx="1" fill="var(--mark)" />
+      <rect x="4.5" y="18" width="23" height="6.2" rx="1" fill="var(--logo-mark)" />
       <rect x="4.5" y="23.2" width="23" height="1.1" fill="var(--mark-edge)" />
       <path fillRule="evenodd" d={D_PATH} fill="var(--brand)" />
     </svg>
