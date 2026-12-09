@@ -4,6 +4,9 @@
 
 [![CI](https://github.com/babarshahzad2005/docent/actions/workflows/ci.yml/badge.svg)](https://github.com/babarshahzad2005/docent/actions/workflows/ci.yml)
 [![Eval](https://github.com/babarshahzad2005/docent/actions/workflows/eval.yml/badge.svg)](https://github.com/babarshahzad2005/docent/actions/workflows/eval.yml)
+[![Retrieval hit@5](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbabarshahzad2005%2Fdocent%2Fbadges%2Fretrieval.json)](#results)
+[![Faithfulness](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbabarshahzad2005%2Fdocent%2Fbadges%2Ffaithfulness.json)](#results)
+[![Unanswerable declined](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fbabarshahzad2005%2Fdocent%2Fbadges%2Fdeclines.json)](#results)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [**Live app**](https://docent-tan.vercel.app) · [**Try the demo**](https://docent-tan.vercel.app/demo) (no sign-in) · [**Widget on a website**](https://babarshahzad2005.github.io/docent/) · [**API docs**](https://docent-api-five.vercel.app/docs)
@@ -17,7 +20,7 @@
 </tr>
 </table>
 
-<sub>Measured on 106 reviewed questions, nightly in CI. <a href="#results">How</a>.</sub>
+<sub>Measured on 106 reviewed questions, nightly in CI; the badges above update after each night's run. <a href="#results">How</a>.</sub>
 
 <p align="center">
   <img src="docs/images/demo.gif" width="860" alt="Asking the Demo Collection how much holiday someone gets for working 4 days a week: the answer streams in with a citation, and clicking the citation opens the source with the passage highlighted.">
