@@ -82,11 +82,8 @@ export function LibraryHome({
     <>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-8 sm:px-6">
         <ScopeChips collections={collections} value={scope} onChange={setScope} />
-        <AskBox
-          label={label}
-          placeholder={`${label}…`}
-          onAsk={ask}
-        />
+        {/* The full label is for screen readers; a short placeholder fits a phone on one line. */}
+        <AskBox label={label} placeholder="Ask a question…" onAsk={ask} />
       </div>
       {children}
     </>
