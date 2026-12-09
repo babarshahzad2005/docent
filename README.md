@@ -19,6 +19,10 @@
 
 <sub>Measured on 106 reviewed questions, nightly in CI. <a href="#results">How</a>.</sub>
 
+<p align="center">
+  <img src="docs/images/demo.gif" width="860" alt="Asking the Demo Collection how much holiday someone gets for working 4 days a week: the answer streams in with a citation, and clicking the citation opens the source with the passage highlighted.">
+</p>
+
 > **Status:** v0.3 is released: public collections, an embeddable widget, and a REST API. v1.0 closes milestone M5. See the [roadmap](#roadmap).
 
 ---
@@ -32,6 +36,19 @@ Keyword search misses anything not phrased exactly right. General-purpose chatbo
 - **It says when it doesn't know.** Questions your documents don't cover are declined, with the closest passages shown instead.
 - **It notices when documents disagree.** When an older and a newer document give different answers, both versions are shown, newest first.
 - **Its quality is measured, not claimed.** A reviewed set of 106 questions runs on every change to the answer path and every night, and the results below come from it.
+
+## See it
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/source-pane.png" alt="An answer with a citation, and the source pane open beside it with the cited passage highlighted."><br><sub><b>Every claim, cited.</b> A citation opens the source with the exact passage highlighted.</sub></td>
+<td width="50%"><img src="docs/images/documents-disagree.png" alt="A notice titled The documents disagree, listing each version newest first with its quote, document and effective date."><br><sub><b>Disagreements, shown.</b> When documents differ, each version is listed, newest first.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/how-it-was-answered.png" alt="The How this was answered panel: what was searched for, the model, the timing, and the passages the model was given with their ranks and scores."><br><sub><b>Nothing hidden.</b> "How this was answered" shows the search, the model, the timing and every passage's ranks.</sub></td>
+<td width="50%" align="center"><img src="docs/images/phone.png" width="260" alt="The Demo Collection on a phone: an answer with six citations, all checked against their source."><br><sub><b>Made for phones too.</b></sub></td>
+</tr>
+</table>
 
 ## How an answer is made
 
