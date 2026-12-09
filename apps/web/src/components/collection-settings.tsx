@@ -2,7 +2,7 @@
 
 import { PlusIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 
 import {
   type ApiKeySummary,
@@ -26,6 +26,7 @@ import { MembersList } from "@/components/members-list";
 import { PublicPanel } from "@/components/public-panel";
 import { SharePanel } from "@/components/share-panel";
 import { Button } from "@/components/ui/button";
+import { DocumentCount } from "@/lib/document-count";
 
 const CONNECTION =
   "Can’t reach the server. Check your connection and try again.";
@@ -82,7 +83,7 @@ export function CollectionSettings({
   apiKeys,
 }: {
   collection: { id: string; name: string; public?: boolean; public_until?: string | null };
-  /** How many Documents deleting it removes, said in the confirmation. */
+  /** How many Documents deleting it removes, said in the confirmation, when the page loaded. */
   documentCount: number;
   /** Invites still waiting, shown when sharing opens. */
   invites: InviteSummary[];
@@ -92,6 +93,8 @@ export function CollectionSettings({
   apiKeys: ApiKeySummary[];
 }) {
   const router = useRouter();
+  // As the Library shows it now; what the page loaded with only outside a Library.
+  const documents = useContext(DocumentCount) ?? documentCount;
   const [renaming, setRenaming] = useState(false);
   // Opens at once when invites are waiting, or it is public, so the Owner sees that.
   const [sharing, setSharing] = useState(invites.length > 0 || Boolean(collection.public));
@@ -157,7 +160,7 @@ export function CollectionSettings({
         </Button>
         <DeleteCollection
           name={collection.name}
-          documentCount={documentCount}
+          documentCount={documents}
           onDelete={async () => {
             const deleted = await deleteCollection(collection.id).catch(
               () => null,
