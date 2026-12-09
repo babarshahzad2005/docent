@@ -37,6 +37,7 @@
   --mark: #f6e3ae;
   --mark-edge: #d9a72e;
   --mark-text: #5e4310;
+  --logo-mark: var(--mark);
   --warning-icon: #9a6516;
   --danger: #b42318;
   --scrim: rgb(31 30 27 / 0.24);
@@ -81,6 +82,8 @@
     --mark: #4a3d17;
     --mark-edge: #c99a2e;
     --mark-text: #f2d58a;
+    /* Brighter than a highlighted passage, so the logo's stroke reads at 26px. */
+    --logo-mark: #9a7a24;
     --warning-icon: #d9a72e;
     --danger: #f97066;
     --scrim: rgb(0 0 0 / 0.5);
