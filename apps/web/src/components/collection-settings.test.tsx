@@ -13,6 +13,8 @@ const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/app/collections-actions", () => actions);
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+import { DocumentCount } from "@/lib/document-count";
+
 import { CollectionSettings, NewCollection } from "./collection-settings";
 
 const TEAM = { id: "c2", name: "Team handbook" };
@@ -89,6 +91,19 @@ describe("Collection settings", () => {
 
     expect(actions.deleteCollection).toHaveBeenCalledWith("c2");
     expect(router.push).toHaveBeenCalledWith("/");
+  });
+
+  it("counts the documents shown now, not those when the page loaded (#173)", async () => {
+    render(
+      <DocumentCount value={13}>
+        <CollectionSettings collection={TEAM} documentCount={0} invites={[]} members={[]} apiKeys={[]} />
+      </DocumentCount>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete collection" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Its 13 documents");
+    expect(dialog.textContent).not.toContain("no documents");
   });
 
   it("keeps the dialog open and says why when deleting fails", async () => {

@@ -26,6 +26,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { AddPage } from "@/components/add-page";
+import { DocumentCount } from "@/lib/document-count";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { precheck, sha256 } from "@/lib/upload-checks";
@@ -131,6 +132,10 @@ export function LibraryDocuments({
   // Bumped to restart status refreshing after it stopped on an error.
   const [refreshes, setRefreshes] = useState(0);
   const canEdit = collection.role !== "viewer";
+  // The Collection's controls see the Documents shown now, not those when the page loaded.
+  const settingsWithCount = settings && (
+    <DocumentCount value={documents.length}>{settings}</DocumentCount>
+  );
   const [errors, setErrors] = useState<string[]>([]);
   // Files are being dragged over the Library: show where to drop them.
   const [dragging, setDragging] = useState(false);
@@ -631,7 +636,7 @@ export function LibraryDocuments({
               You can ask about these documents.
             </p>
           )}
-          {settings && <div className="-ml-2">{settings}</div>}
+          {settings && <div className="-ml-2">{settingsWithCount}</div>}
         </div>
         {progress}
         {documents.length === 0 && (
@@ -686,7 +691,7 @@ export function LibraryDocuments({
         </div>
         {/* Full width, so sharing has room; its buttons centred like the rest. */}
         {settings && (
-          <div className="w-full [&_[data-settings-row]]:justify-center">{settings}</div>
+          <div className="w-full [&_[data-settings-row]]:justify-center">{settingsWithCount}</div>
         )}
         {demoHref && (
           <p className="text-muted-foreground text-pretty">
@@ -718,7 +723,7 @@ export function LibraryDocuments({
               ? `Documents in your ${collection.name} collection`
               : "Documents in this collection"}
           </p>
-          {settings && <div className="-ml-2">{settings}</div>}
+          {settings && <div className="-ml-2">{settingsWithCount}</div>}
         </div>
         {/* Grows, so the page form opening here gets the room left, or a row of its own. */}
         <div className="flex grow flex-wrap items-end justify-start gap-2 sm:justify-end">
