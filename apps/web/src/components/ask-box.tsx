@@ -28,8 +28,10 @@ export function AskBox({
   }
 
   return (
+    // 6px around the button, and its 10px corner nests in the box's 16px; one line of text
+    // sits level with the button, and longer questions grow upwards from it.
     <form
-      className="flex items-end gap-2 rounded-[14px] border border-border-strong bg-surface p-2 focus-within:border-brand"
+      className="flex items-end gap-1.5 rounded-2xl border border-border-strong bg-surface p-1.5 focus-within:border-brand"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -43,6 +45,7 @@ export function AskBox({
         rows={1}
         value={question}
         maxLength={2000}
+        enterKeyHint="send"
         placeholder={placeholder}
         onChange={(event) => setQuestion(event.target.value)}
         onKeyDown={(event) => {
@@ -51,9 +54,16 @@ export function AskBox({
             submit();
           }
         }}
-        className="field-sizing-content max-h-48 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 text-base outline-none placeholder:text-muted-foreground"
+        className="field-sizing-content max-h-48 min-h-11 flex-1 resize-none bg-transparent py-2.5 pr-1 pl-2.5 text-base outline-none placeholder:text-muted-foreground"
       />
-      <Button type="submit" size="icon-lg" aria-label="Ask" disabled={disabled || !question.trim()}>
+      <Button
+        type="submit"
+        size="icon-lg"
+        aria-label="Ask"
+        disabled={disabled || !question.trim()}
+        // Empty, it waits quietly in grey; it turns green when there is something to ask.
+        className="rounded-[10px] disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+      >
         <ArrowUpIcon aria-hidden="true" />
       </Button>
     </form>

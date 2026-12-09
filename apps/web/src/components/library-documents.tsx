@@ -721,7 +721,7 @@ export function LibraryDocuments({
           {settings && <div className="-ml-2">{settings}</div>}
         </div>
         {/* Grows, so the page form opening here gets the room left, or a row of its own. */}
-        <div className="flex grow flex-wrap items-end justify-end gap-2">
+        <div className="flex grow flex-wrap items-end justify-start gap-2 sm:justify-end">
           {picker}
           {pageAdder}
         </div>
@@ -990,7 +990,7 @@ function DocumentRow({
           {resumesAt ? "Paused" : STATUS_LABELS[document.status]}
         </span>
       </div>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         {/* A failed file has been removed (it counts as 0 bytes), so neither applies. */}
         {failed ? (
           <span />
@@ -1005,7 +1005,7 @@ function DocumentRow({
             />
           </span>
         )}
-        <span className="flex items-center gap-1">
+        <span className="-ml-2 flex flex-wrap items-center gap-1 sm:ml-0">
           {canReplace && onFetchAgain && (
             <FetchAgain
               name={document.name}

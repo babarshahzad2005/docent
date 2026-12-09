@@ -43,7 +43,7 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-50 flex h-full flex-col gap-4 bg-popover text-ui text-popover-foreground shadow-float transition-[translate,opacity] duration-300 ease-(--ease-drawer) data-ending-style:opacity-0 data-starting-style:opacity-0",
+          "fixed inset-y-0 z-50 flex h-dvh flex-col gap-4 bg-popover text-ui text-popover-foreground shadow-float transition-[translate,opacity] duration-300 ease-(--ease-drawer) data-ending-style:opacity-0 data-starting-style:opacity-0",
           side === "left" &&
             "left-0 w-3/4 max-w-sm border-r data-ending-style:-translate-x-full data-starting-style:-translate-x-full",
           side === "right" &&
