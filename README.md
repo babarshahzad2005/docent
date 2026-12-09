@@ -66,7 +66,7 @@ Measured on the **Eval Set**: 106 reviewed questions about the [Demo Collection]
 | Unanswerable questions declined | **100%** (26 of 26) | ≥ 90% | Declined by the similarity threshold or by the model |
 | Answerable questions answered | **88.8%** (71 of 80) | | Not declined, and not hidden for failing citation checks |
 | Documents that disagree: both retrieved | **100%** (5 of 5) | | Both versions among the passages the model is given |
-| Documents that disagree: noticed | 1 of 5 | | A notice naming both versions ([#67](https://github.com/babarshahzad2005/docent/issues/67) improves this) |
+| Documents that disagree: noticed | 3–4 of 5 | | A notice naming both versions, from the dedicated check ([#67](https://github.com/babarshahzad2005/docent/issues/67)); local runs, up from 1 of 5 |
 
 All figures come from the nightly report of 2026-12-07, which combines the runs of 5, 6 and 7 December. Faithfulness is just under its target: 5 of 83 sentences weren't supported, and two fixes since then address the causes ([#155](https://github.com/babarshahzad2005/docent/pull/155), [#67](https://github.com/babarshahzad2005/docent/issues/67)). Regardless of the score, every citation is checked live, and an unsupported claim never reaches the reader as a cited one.
 
@@ -109,7 +109,7 @@ Asked to list disagreements itself, the answer model noticed only 1 of 5, even t
 - the notice's newest version must be one the answer actually cites
 - a failure or timeout never costs the reader the answer
 
-In local runs it went from 0 to 4 of the 5 test questions. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
+In local runs it flags 3 to 4 of the 5 test questions, up from 0. The misses are the model judging that nothing disagrees; a wrong notice is never shown. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
 </details>
 
 <details>
@@ -138,10 +138,10 @@ Uploaded text goes into a prompt, so a document could try to instruct the model.
 
 | | |
 | --- | --- |
-| **87** | pull requests merged, each one through CI and review |
+| **92** | pull requests merged, each one through CI and review |
 | **106** | eval questions, every one reviewed by hand |
-| **550+** | API tests, including the cross-role leak tests, run against a real Postgres in CI |
-| **180** | web tests, with automated WCAG 2.2 AA accessibility checks |
+| **560+** | API tests, including the cross-role leak tests, run against a real Postgres in CI |
+| **200** | web tests, with automated WCAG 2.2 AA accessibility checks |
 | **11** | architecture decision records |
 | **8** | checks on every pull request, from type checking to answer quality |
 
