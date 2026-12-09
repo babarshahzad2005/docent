@@ -1280,7 +1280,8 @@ _BAD_KEY = (
 
 
 class ApiCitation(BaseModel):
-    """A passage the answer cites, as `[number]` in its text."""
+    """A passage the answer cites, as `[number]` in its text, or a version its conflict notice
+    names."""
 
     number: int
     document_name: str

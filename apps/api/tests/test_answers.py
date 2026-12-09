@@ -900,6 +900,55 @@ def test_a_notice_of_disagreeing_documents_is_sent_saved_and_logged(
     assert log is not None and log["conflict"][1]["effective_date"] == "2019-11-01"
 
 
+def test_the_checks_versions_are_kept_as_citations_and_its_reply_is_logged(
+    conn: Connection[DictRow], reader: AuthUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docent_api import answers
+    from docent_api.conflicts import Version
+
+    versions = [
+        Version(1, "up to 10 days", "leave.md", "2024-01-01"),
+        Version(2, "within 30 days", "expenses.md", "2019-11-01"),
+    ]
+
+    async def check(generator, question, passages, cited):  # type: ignore[no-untyped-def]
+        assert list(cited) == [1]
+        return versions, '[1] "up to 10 days"\n[2] "within 30 days"'
+
+    monkeypatch.setattr(answers, "check_conflict", check)
+
+    events = ask(reader, "How much leave carries over?", ScriptedModel(["10 days [1].", QUOTES]))
+
+    start, done = events[0], events[-1]
+    assert isinstance(start, Started) and isinstance(done, Completed)
+    assert done.conflict is not None and done.cited == [1, 2]  # the older version opens too
+    reply = load_conversation(conn, reader.id, UUID(start.conversation_id))["messages"][1]
+    log = conn.execute(
+        "select verification from app.answer_logs where message_id = %s",
+        (UUID(done.message_id),),
+    ).fetchone()
+    conn.commit()
+    assert [c["number"] for c in reply["citations"]] == [1, 2]
+    assert log is not None and log["verification"]["conflict_check"].startswith('[1] "up to')
+
+
+def test_an_answer_stands_when_the_check_fails(
+    conn: Connection[DictRow], reader: AuthUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docent_api import answers
+
+    async def check(generator, question, passages, cited):  # type: ignore[no-untyped-def]
+        raise RuntimeError("not a provider error")
+
+    monkeypatch.setattr(answers, "check_conflict", check)
+
+    events = ask(reader, "How much leave carries over?", ScriptedModel(["10 days [1].", QUOTES]))
+
+    done = events[-1]
+    assert isinstance(done, Completed) and done.outcome == "answered"
+    assert done.conflict is None and "10 days" in done.answer
+
+
 def test_the_answer_reads_passages_in_the_rerankers_order_and_logs_its_scores(
     conn: Connection[DictRow], reader: AuthUser
 ) -> None:

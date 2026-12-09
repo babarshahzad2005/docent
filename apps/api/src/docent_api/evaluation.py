@@ -48,10 +48,12 @@ from docent_api.answers import (
     _weak_retrieval,
     build_prompt,
     cited_numbers,
+    conflict_check_prompt,
     is_decline,
     normalize_citations,
+    read_conflict_check,
 )
-from docent_api.conflicts import notice, split_disagreements
+from docent_api.conflicts import CHECK_SYSTEM, notice, split_disagreements, to_compare
 from docent_api.providers.base import (
     Generator,
     Message,
@@ -331,17 +333,26 @@ async def _answer(
         return
     result.answered, result.outcome, result.answer = True, "answered", verification.answer
     # As shown: only versions whose Citations survived verification (answers._verify).
-    versions = notice(disagreements, passages, cited_numbers(verification.answer, len(passages)))
+    cited = cited_numbers(verification.answer, len(passages))
+    versions = notice(disagreements, passages, cited)
+    numbers = to_compare(passages, cited) if versions is None else []
+    if numbers:  # the dedicated check, as the live path (#67); quota limits wait as above
+        await pace.wait()
+        prompt = conflict_check_prompt(item.question, passages, numbers)
+        raw = await _generate(generator, prompt, system=CHECK_SYSTEM)
+        versions = read_conflict_check(raw, numbers, passages, cited)
     result.notice_documents = [v.document_name for v in versions] if versions else []
     await _judge(result, verification.answer, passages, judge)
 
 
-async def _generate(generator: Generator, prompt: str, attempts: int = 4) -> str:
+async def _generate(
+    generator: Generator, prompt: str, attempts: int = 4, system: str = SYSTEM_PROMPT
+) -> str:
     for attempt in range(attempts):
         try:
             raw = ""
             async for event in generator.generate(
-                SYSTEM_PROMPT,
+                system,
                 [Message("user", prompt)],
                 max_output_tokens=MAX_ANSWER_TOKENS,
                 temperature=0,
