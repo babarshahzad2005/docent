@@ -821,7 +821,8 @@ export interface components {
         };
         /**
          * ApiCitation
-         * @description A passage the answer cites, as `[number]` in its text.
+         * @description A passage the answer cites, as `[number]` in its text, or a version its conflict notice
+         *     names.
          */
         ApiCitation: {
             /** Document Name */

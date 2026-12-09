@@ -721,7 +721,7 @@ export function LibraryDocuments({
           {settings && <div className="-ml-2">{settings}</div>}
         </div>
         {/* Grows, so the page form opening here gets the room left, or a row of its own. */}
-        <div className="flex grow flex-wrap items-end justify-end gap-2">
+        <div className="flex grow flex-wrap items-end justify-start gap-2 sm:justify-end">
           {picker}
           {pageAdder}
         </div>

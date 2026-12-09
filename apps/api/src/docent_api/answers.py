@@ -20,7 +20,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -30,8 +30,16 @@ from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 
 from docent_api.api_keys import use_api_key
+from docent_api.conflicts import (
+    CHECK_SYSTEM,
+    Version,
+    as_records,
+    checked_entries,
+    notice,
+    split_disagreements,
+    to_compare,
+)
 from docent_api.conflicts import INSTRUCTIONS as CONFLICT_INSTRUCTIONS
-from docent_api.conflicts import Version, as_records, notice, split_disagreements
 from docent_api.db import get_pool
 from docent_api.limits import check_api_key, check_visitor
 from docent_api.providers.base import (
@@ -175,7 +183,8 @@ class Completed:
     # "answered"; "declined" (the Documents don't contain the answer); "unverified" (nothing in
     # it could be checked); or "no_documents" (nothing in Scope to search).
     outcome: str
-    # The passages the answer cites; for a Decline, the closest passages instead.
+    # The passages the answer cites, then any older version its conflict notice names (#67); for
+    # a Decline, the closest passages instead.
     cited: list[int] = field(default_factory=list)
     answer: str = ""  # the answer as verified: replaces the streamed text
     verified: bool = False  # its Citations were checked against their passages
@@ -214,12 +223,59 @@ def build_prompt(question: str, passages: Sequence[Passage]) -> str:
     A Document can't close its quotes or break its source line, so it can't pose as another
     passage or as the question.
     """
-    quoted = "\n\n".join(
+    return f"Passages:\n\n{_quoted(enumerate(passages, start=1))}\n\nQuestion: {question}"
+
+
+def _quoted(numbered: Iterable[tuple[int, Passage]]) -> str:
+    return "\n\n".join(
         f"[{number}] Source: {_one_line(passage.source)}{_effective(passage)}\n{_FENCE}\n"
         f"{passage.content.replace(_FENCE, _FENCE_STANDIN)}\n{_FENCE}"
-        for number, passage in enumerate(passages, start=1)
+        for number, passage in numbered
     )
-    return f"Passages:\n\n{quoted}\n\nQuestion: {question}"
+
+
+CHECK_SECONDS = 20  # the answer is finished: don't keep the reader waiting on its notice
+
+
+def conflict_check_prompt(question: str, passages: Sequence[Passage], numbers: list[int]) -> str:
+    """The dedicated check's prompt (#67): just the passages `to_compare` picked."""
+    shown = _quoted((n, passages[n - 1]) for n in numbers)
+    return f"Passages:\n\n{shown}\n\nQuestion: {question}"
+
+
+def read_conflict_check(
+    raw: str, numbers: list[int], passages: Sequence[Passage], cited: Collection[int]
+) -> list[Version] | None:
+    """The check's notice, or None. Each value must be in its passage, as quoted, and the
+    newest version must be the newest Document the answer cites: the notice says the answer
+    follows it."""
+    versions = notice(checked_entries(raw, numbers), passages)
+    dates = [d for n in cited if 1 <= n <= len(passages) and (d := passages[n - 1].effective_date)]
+    if versions is None or versions[0].number not in cited or not dates:
+        return None
+    newest = passages[versions[0].number - 1].effective_date
+    return versions if newest == max(dates) else None
+
+
+async def check_conflict(
+    generator: Generator, question: str, passages: Sequence[Passage], cited: Collection[int]
+) -> tuple[list[Version] | None, str | None]:
+    """When the answer named no disagreement, ask once whether the passages `to_compare`
+    picks disagree (#67): the notice or None, and the check's reply (None if not asked)."""
+    numbers = to_compare(passages, cited)
+    if not numbers:
+        return None, None
+    raw = ""
+    async with asyncio.timeout(CHECK_SECONDS):
+        async for event in generator.generate(
+            CHECK_SYSTEM,
+            [Message("user", conflict_check_prompt(question, passages, numbers))],
+            max_output_tokens=MAX_ANSWER_TOKENS,
+            temperature=0,
+        ):
+            if isinstance(event, TextDelta):
+                raw += event.text
+    return read_conflict_check(raw, numbers, passages, cited), raw
 
 
 def _effective(passage: Passage) -> str:
@@ -265,6 +321,7 @@ class Turn:
     history: list[EarlierTurn] = field(default_factory=list)  # earlier turns, oldest first
     rewritten: str | None = None  # a follow-up, rewritten to stand on its own
     conflict: list[Version] | None = None  # when its Documents disagree
+    conflict_check: str | None = None  # the dedicated check's reply, when it ran (#67)
     channel: str = "app"  # where it was asked, for the Answer Log: "app", "public" or "api"
     api_key_id: UUID | None = None  # the API Key that asked (channel "api")
     log_id: UUID = field(default_factory=uuid4)  # its Answer Log entry, once saved
@@ -415,13 +472,28 @@ async def answer(
                 turn.answer += rest
                 yield Delta(rest)
             outcome = _verify(turn)
+            # The answer is finished: a reader who leaves during the check keeps it.
             status = "complete"
+            if outcome == "answered" and turn.conflict is None:
+                try:
+                    turn.conflict, turn.conflict_check = await check_conflict(
+                        generator,
+                        turn.standalone,
+                        turn.passages,
+                        cited_numbers(turn.answer, len(turn.passages)),
+                    )
+                except Exception:  # the notice is extra: the answer stands without it
+                    logger.exception("conflict check failed for message %s", turn.message_id)
         verification = turn.verification
         turn.cited = (
             _closest(turn.passages)
             if outcome == "declined"
             else cited_numbers(turn.answer, len(turn.passages))
         )
+        if outcome == "answered" and turn.conflict:
+            # Each version opens its passage, so keep it as a Citation (an older one may not be
+            # cited in the answer's text).
+            turn.cited += [v.number for v in turn.conflict if v.number not in turn.cited]
         yield Completed(
             message_id=_text(turn.message_id),
             outcome=outcome,
@@ -689,7 +761,11 @@ def _finish(
                 "input": usage.input_tokens if usage else None,
                 "output": usage.output_tokens if usage else None,
                 "raw": turn.raw or None,
-                "verification": Jsonb(verification.log()) if verification else None,
+                "verification": (
+                    Jsonb(verification.log() | {"conflict_check": turn.conflict_check})
+                    if verification
+                    else None
+                ),
                 "decline_reason": turn.decline_reason,
                 "rewritten": turn.rewritten,
                 "conflict": Jsonb(as_records(turn.conflict)) if turn.conflict else None,

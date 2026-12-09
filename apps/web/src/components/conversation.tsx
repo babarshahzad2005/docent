@@ -2,8 +2,9 @@
 
 import { CheckIcon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { AnswerText } from "@/components/answer-text";
 import { AskBox } from "@/components/ask-box";
 import {
   type CollectionChoice,
@@ -354,7 +355,11 @@ function TurnView({
   const label = (n: number) => {
     const source = byNumber.get(n);
     if (!source) return `Source ${shown(n)}`;
-    return [`Source ${shown(n)}`, source.document_name, source.page !== null ? `page ${source.page}` : null]
+    return [
+      `Source ${shown(n)}`,
+      source.document_name,
+      source.page !== null ? `page ${source.page}` : null,
+    ]
       .filter(Boolean)
       .join(", ");
   };
@@ -388,47 +393,36 @@ function TurnView({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <Heading className="font-serif text-question font-medium text-balance">{turn.question}</Heading>
+        <Heading className="font-serif text-question font-medium text-balance">
+          {turn.question}
+        </Heading>
         {asked && <p className="text-meta text-muted-foreground">Asked of {asked}</p>}
       </div>
-      <div
-        className="font-serif text-answer whitespace-pre-wrap text-pretty"
-        aria-busy={turn.status === "streaming"}
-      >
+      <div className="font-serif text-answer text-pretty" aria-busy={turn.status === "streaming"}>
         {turn.status === "streaming" && !turn.answer && (
           <span className="font-sans text-ui text-muted-foreground">Finding passages…</span>
         )}
-        {withFading(turn.answer, turn.fading ?? []).map((piece, p) => {
-          const parts = segments(piece.text, available).map((part, i) =>
-            "text" in part ? (
-              <span key={i}>{part.text}</span>
-            ) : (
-              <button
-                key={i}
-                type="button"
-                aria-label={label(part.citation)}
-                onClick={open(part.citation)}
-                // On touch screens the small number is tapped through a larger, invisible area.
-                className={`${CITATION_CHIP} relative mx-0.5 -translate-y-1 cursor-pointer pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3`}
-              >
-                {shown(part.citation)}
-              </button>
-            ),
-          );
-          return piece.fading ? (
-            <span
-              key={`fading-${p}`}
-              data-fading
-              className="opacity-0 transition-opacity duration-150 ease-(--ease-out) starting:opacity-100"
-            >
-              {parts}
-            </span>
-          ) : (
-            <Fragment key={p}>{parts}</Fragment>
-          );
-        })}
-        {turn.status === "streaming" && turn.answer && (
-          <span aria-hidden="true" className="ml-0.5 inline-block h-[1em] w-0.5 translate-y-0.5 bg-foreground" />
+        {turn.answer && (
+          <AnswerText
+            answer={turn.answer}
+            streaming={turn.status === "streaming"}
+            fading={turn.fading ?? []}
+            citation={(n, key) =>
+              available.has(n) ? (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={label(n)}
+                  onClick={open(n)}
+                  // On touch screens the small number is tapped through a larger, invisible area.
+                  className={`${CITATION_CHIP} relative mx-0.5 -translate-y-1 cursor-pointer pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3`}
+                >
+                  {shown(n)}
+                </button>
+              ) : null
+            }
+            available={available}
+          />
         )}
       </div>
       {turn.outcome === "no_documents" && !visitor && (
@@ -466,7 +460,9 @@ function TurnView({
       {cited.length > 0 && turn.outcome === "declined" && (
         // DESIGN.md › Writing: a Decline is followed by the closest passages.
         <p id={closestId} className="text-meta text-text-secondary">
-          {visitor ? "The closest passages in its documents:" : "The closest passages in your documents:"}
+          {visitor
+            ? "The closest passages in its documents:"
+            : "The closest passages in your documents:"}
         </p>
       )}
       {cited.length > 0 && (
@@ -493,7 +489,9 @@ function TurnView({
         </ol>
       )}
       {/* Last, after the sources: a Decline's closest passages stay with its message. */}
-      {rate && !turn.error && (turn.status === "complete" || turn.status === "declined") &&
+      {rate &&
+        !turn.error &&
+        (turn.status === "complete" || turn.status === "declined") &&
         turn.outcome !== "no_documents" && (
           <AnswerRating
             rate={rate}
@@ -507,23 +505,6 @@ function TurnView({
       )}
     </section>
   );
-}
-
-/** The answer's text with the sentences being removed marked, so they can fade out. */
-function withFading(answer: string, fading: string[]): { text: string; fading: boolean }[] {
-  let pieces = [{ text: answer, fading: false }];
-  for (const sentence of fading) {
-    pieces = pieces.flatMap((piece) => {
-      const at = piece.fading ? -1 : piece.text.indexOf(sentence);
-      if (at === -1) return [piece];
-      return [
-        { text: piece.text.slice(0, at), fading: false },
-        { text: sentence, fading: true },
-        { text: piece.text.slice(at + sentence.length), fading: false },
-      ].filter((p) => p.text);
-    });
-  }
-  return pieces;
 }
 
 /** The Citations left in a checked answer (each one verified), counting repeats. */
@@ -631,29 +612,35 @@ function ConflictNotice({
       {/* Scrolls sideways within itself on a narrow screen, never the page. */}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[20rem] text-left text-meta">
-        <thead className="text-muted-foreground">
-          <tr>
-            <th scope="col" className="pb-1 pr-3 font-medium">What it says</th>
-            <th scope="col" className="pb-1 pr-3 font-medium">Document</th>
-            <th scope="col" className="pb-1 font-medium">Effective Date</th>
-          </tr>
-        </thead>
-        <tbody>
-          {versions.map((version) => (
-            <tr key={version.number} className="border-t border-border align-top">
-              <td className="py-2 pr-3">
-                <span className="flex items-start gap-2">
-                  {chip(version.number)}
-                  <span>“{version.value}”</span>
-                </span>
-              </td>
-              <td className="py-2 pr-3 [overflow-wrap:anywhere]">{version.document_name}</td>
-              <td className="py-2 tabular-nums whitespace-nowrap">
-                {version.effective_date ? formatDate(version.effective_date) : "Not set"}
-              </td>
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="pb-1 pr-3 font-medium">
+                What it says
+              </th>
+              <th scope="col" className="pb-1 pr-3 font-medium">
+                Document
+              </th>
+              <th scope="col" className="pb-1 font-medium">
+                Effective Date
+              </th>
             </tr>
-          ))}
-        </tbody>
+          </thead>
+          <tbody>
+            {versions.map((version) => (
+              <tr key={version.number} className="border-t border-border align-top">
+                <td className="py-2 pr-3">
+                  <span className="flex items-start gap-2">
+                    {chip(version.number)}
+                    <span>“{version.value}”</span>
+                  </span>
+                </td>
+                <td className="py-2 pr-3 [overflow-wrap:anywhere]">{version.document_name}</td>
+                <td className="py-2 tabular-nums whitespace-nowrap">
+                  {version.effective_date ? formatDate(version.effective_date) : "Not set"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
     </section>
@@ -668,6 +655,9 @@ function managesAll(scope: string[] | undefined, collections: CollectionChoice[]
   if (!scope || scope.length === 0) return false;
   return scope.every((id) => {
     const collection = collections.find((c) => c.id === id);
-    return Boolean(collection && (collection.is_demo || collection.role === "owner" || collection.role === "editor"));
+    return Boolean(
+      collection &&
+      (collection.is_demo || collection.role === "owner" || collection.role === "editor"),
+    );
   });
 }
