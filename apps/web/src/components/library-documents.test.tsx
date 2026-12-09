@@ -445,8 +445,10 @@ describe("The Effective Date", () => {
     await userEvent.click(screen.getByRole("button", { name: /Change the effective date/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toBe("You can’t change this.");
+    // Focus is back in the form, so Escape reaches it.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Effective from")));
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByLabelText("Effective from")).toBeNull();
+    await waitFor(() => expect(screen.queryByLabelText("Effective from")).toBeNull());
     // Opened again, it starts without the old message.
     await userEvent.click(screen.getByRole("button", { name: /Change the effective date/ }));
     expect(screen.queryByRole("alert")).toBeNull();
