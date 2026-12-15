@@ -89,6 +89,22 @@ Secrets: `EVAL_DATABASE_URL` (the read-only user), `GEMINI_API_KEY`, `GROQ_API_K
 
 ## Results
 
+### The whole set (2026-12-14)
+
+The latest combined nightly report, of 2026-12-14, after #155 (more of a long document's passages for the reranker), #157 (table quotes) and #161 (#67, documents that disagree). It combines [part 1](https://github.com/babarshahzad2005/docent/actions/runs/49010279321) (2026-12-12), [part 2](https://github.com/babarshahzad2005/docent/actions/runs/49143751383) (2026-12-13) and [part 3](https://github.com/babarshahzad2005/docent/actions/runs/49374256148) (2026-12-14). Same answer and judge models as below.
+
+| Metric | Result | Target |
+| --- | --- | --- |
+| hit@5 | 95.0% (76 of 80) | ≥ 90% |
+| Faithfulness | 98.8% (80 of 81 sentences) | ≥ 95% |
+| Unanswerable declined | 100% (26 of 26) | ≥ 90% |
+| Answerable answered | 88.8% (71 of 80) | |
+| Conflicts both retrieved | 100% (5 of 5) | |
+| Conflicts noticed | 60% (3 of 5) | |
+| Answers judged | 71 of 71 | |
+
+Faithfulness is back above its target: 1 sentence of 81 unsupported, against 5 of 83 on 7 December (#154). hit@5 is one question lower than on 7 December, still above target. The disagreement check noticed 3 of the 5 conflicts, up from 1.
+
 ### The whole set (2026-12-07)
 
 The first combined nightly report of all 106 questions, with the reranker (#113). It combines three runs, one per third: [part 3](https://github.com/babarshahzad2005/docent/actions/runs/47518391710) (2026-12-05), [part 1](https://github.com/babarshahzad2005/docent/actions/runs/47647694605) (2026-12-06) and [part 2](https://github.com/babarshahzad2005/docent/actions/runs/47834106930) (2026-12-07). Answer model `groq:openai/gpt-oss-120b`, judge `gemini:gemini-3.5-flash-lite`.

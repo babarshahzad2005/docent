@@ -13,7 +13,7 @@
 
 <table>
 <tr>
-<td align="center"><h3>96%</h3>right passage in the top 5</td>
+<td align="center"><h3>95%</h3>right passage in the top 5</td>
 <td align="center"><h3>100%</h3>of unanswerable questions declined</td>
 <td align="center"><h3>1.8 s</h3>median answer, start to finish</td>
 <td align="center"><h3>$0</h3>a month to run, all of it</td>
@@ -81,14 +81,14 @@ Measured on the **Eval Set**: 106 reviewed questions about the [Demo Collection]
 
 | Metric | Result | Target | How it's measured |
 | --- | --- | --- | --- |
-| Retrieval hit@5 | **96.2%** (77 of 80) | ≥ 90% | An expected passage among the top 5, after reranking |
-| Faithfulness | **94.0%** (78 of 83 sentences) | ≥ 95% | Answer sentences a judge model (Gemini, never the answer model) finds supported by the passages they cite. Spot-checked by hand: 13 of 13 agreed ([judge-spot-check.md](evals/judge-spot-check.md)) |
+| Retrieval hit@5 | **95.0%** (76 of 80) | ≥ 90% | An expected passage among the top 5, after reranking |
+| Faithfulness | **98.8%** (80 of 81 sentences) | ≥ 95% | Answer sentences a judge model (Gemini, never the answer model) finds supported by the passages they cite. Spot-checked by hand: 13 of 13 agreed ([judge-spot-check.md](evals/judge-spot-check.md)) |
 | Unanswerable questions declined | **100%** (26 of 26) | ≥ 90% | Declined by the similarity threshold or by the model |
 | Answerable questions answered | **88.8%** (71 of 80) | | Not declined, and not hidden for failing citation checks |
 | Documents that disagree: both retrieved | **100%** (5 of 5) | | Both versions among the passages the model is given |
-| Documents that disagree: noticed | 3–4 of 5 | | A notice naming both versions, from the dedicated check ([#67](https://github.com/babarshahzad2005/docent/issues/67)); local runs, up from 1 of 5 |
+| Documents that disagree: noticed | **60%** (3 of 5) | | A notice naming both versions, from the dedicated check ([#67](https://github.com/babarshahzad2005/docent/issues/67)); up from 1 of 5 |
 
-All figures come from the nightly report of 2026-12-07, which combines the runs of 5, 6 and 7 December. Faithfulness is just under its target: 5 of 83 sentences weren't supported, and two fixes since then address the causes ([#155](https://github.com/babarshahzad2005/docent/pull/155), [#67](https://github.com/babarshahzad2005/docent/issues/67)). Regardless of the score, every citation is checked live, and an unsupported claim never reaches the reader as a cited one.
+All figures come from the nightly report of 2026-12-14, which combines the runs of 12, 13 and 14 December. Faithfulness rose from 94.0% on 7 December to 98.8%, after fixes to which passages the reranker reads ([#155](https://github.com/babarshahzad2005/docent/pull/155)), table quotes ([#157](https://github.com/babarshahzad2005/docent/pull/157)) and documents that disagree ([#67](https://github.com/babarshahzad2005/docent/issues/67)) ([#154](https://github.com/babarshahzad2005/docent/issues/154)). Regardless of the score, every citation is checked live, and an unsupported claim never reaches the reader as a cited one.
 
 **Speed**, from the deployment in Singapore, over live answers since reranking went live:
 
@@ -141,7 +141,7 @@ Asked to list disagreements itself, the answer model noticed only 1 of 5, even t
 - the notice's newest version must be one the answer actually cites
 - a failure or timeout never costs the reader the answer
 
-In local runs it flags 3 to 4 of the 5 test questions, up from 0. The misses are the model judging that nothing disagrees; a notice is only shown when every value in it is quoted from its source. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
+On the nightly Eval Set it flags 3 of the 5 test questions, up from 0. The misses are the model judging that nothing disagrees; a notice is only shown when every value in it is quoted from its source. ([#67](https://github.com/babarshahzad2005/docent/issues/67))
 </details>
 
 <details>
