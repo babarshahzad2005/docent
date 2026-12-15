@@ -26,7 +26,7 @@
   <img src="docs/images/demo.gif" width="860" alt="Asking the Demo Collection how much holiday someone gets for working 4 days a week: the answer streams in with a citation, and clicking the citation opens the source with the passage highlighted.">
 </p>
 
-> **Status:** v0.3 is released: public collections, an embeddable widget, and a REST API. v1.0 closes milestone M5. See the [roadmap](#roadmap).
+> **Status:** v1.0 is released: answers that show how they were found, notices when documents disagree, and published results from a 106-question test set run every night. See the [roadmap](#roadmap).
 
 ---
 
@@ -337,7 +337,7 @@ Contains public sector information licensed under the Open Government Licence v3
 | M2 | Cited answers and eval suite | ✅ v0.1 |
 | M3 | Collections and sharing | ✅ v0.2 |
 | M4 | Public collections, widget, API | ✅ v0.3 |
-| M5 | Full eval set, history, debug panel, load test | In progress → v1.0 |
+| M5 | Full eval set, history, debug panel, load test | ✅ v1.0 |
 
 Requirements: [docs/PRD.md](docs/PRD.md). Terminology: [GLOSSARY.md](GLOSSARY.md).
 
